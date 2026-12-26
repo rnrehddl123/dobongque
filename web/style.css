@@ -1,0 +1,655 @@
+/* 색은 위젯(theme.rs)과 같은 값을 쓴다. 이름이 같은 것끼리 맞는지는 위젯의 시험이 확인한다. */
+:root {
+  --bg-top: #202230;
+  --bg-bottom: #16171f;
+  --card: rgba(255, 255, 255, 0.06);
+  --card-border: rgba(255, 255, 255, 0.08);
+  --field: rgba(255, 255, 255, 0.09);
+  --field-active: rgba(255, 255, 255, 0.18);
+  --quiet: rgba(255, 255, 255, 0.04);
+  --track: rgba(255, 255, 255, 0.08);
+  --line: rgba(255, 255, 255, 0.1);
+  --faint-line: rgba(255, 255, 255, 0.07);
+  --sheet: #23252f;
+  --sheet-item: rgba(255, 255, 255, 0.06);
+  --toast: #343849;
+  --toast-shadow: rgba(0, 0, 0, 0.45);
+  --text: #f0f1f6;
+  --sub: #a8acc0; /* 작은 글자가 카드 안의 칩 위에서도 잘 읽히도록 명도 대비를 4.5:1 안팎으로 둔다 */
+  --muted: #9a9ca8;
+  --accent: #7c9aff;
+  --done: #4cc38a;
+  --urgent: #ff8a7a;
+  --soon: #ffb02e;
+  --soon-dot: #ffb02e;
+  --on-color: #16171f; /* 강조색 위에 얹는 글자 */
+  --weekly: #7c9aff;
+  --monthly: #c098ff;
+  --biweekly: #f0b45a;
+  --season: #5ac8c8;
+  --check-edge: #6b6f80;
+  --badge: #3a3d4e;
+  --badge-edge: #1b1c26;
+  --sunday: #f09a9a;
+  --saturday: #9ab4f0;
+  --weekday: #c8cad4;
+  --weekend: 70%; /* 요일 줄의 일요일과 토요일 */
+  /* 달력 막대의 글자: 게임 색을 이 색 쪽으로 옮겨 또렷하게 한다. 아래 셋은 그대로 쓰는 색의 불투명도다. */
+  --bar-text: white;
+  --bar-part: 38%;
+  --bar-upcoming: 85%;
+  --bar-done: 65%;
+  --bar-ended: 72%;
+  /* 게임 순서대로 돌려 쓰는 색 (theme::event) */
+  --game-0: #7c9aff; --game-1: #f08cb4; --game-2: #4cc38a; --game-3: #f0b45a; --game-4: #c098ff;
+  --game-5: #5ac8c8; --game-6: #e6d05a; --game-7: #6cc0ff; --game-8: #b4d86a; --game-9: #e89ae0;
+  color-scheme: dark;
+}
+
+/* 밝은 테마. ⋯ 메뉴에서 고르고 theme.js가 입힌다. */
+:root[data-theme="light"] {
+  --bg-top: #f7f8fc;
+  --bg-bottom: #e9ecf5;
+  --card: rgba(255, 255, 255, 0.7);
+  --card-border: rgba(27, 31, 56, 0.1);
+  --field: rgba(27, 31, 56, 0.08);
+  --field-active: rgba(27, 31, 56, 0.16);
+  --quiet: rgba(27, 31, 56, 0.05);
+  --track: rgba(27, 31, 56, 0.12);
+  --line: rgba(27, 31, 56, 0.12);
+  --faint-line: rgba(27, 31, 56, 0.09);
+  --sheet: #ffffff;
+  --sheet-item: rgba(27, 31, 56, 0.05);
+  --toast: #dce1f2;
+  --toast-shadow: rgba(27, 31, 56, 0.25);
+  --text: #1c1e2a;
+  --sub: #545a70;
+  --muted: #5f6373;
+  --accent: #3454c9;
+  --done: #12693d;
+  --urgent: #a82c1c;
+  --soon: #7d4e00;
+  --soon-dot: #c77700;
+  --on-color: #ffffff;
+  --weekly: #3454c9;
+  --monthly: #7038c0;
+  --biweekly: #7d4e00;
+  --season: #0b686e;
+  --check-edge: #858a9e;
+  --badge: #d5d9e8;
+  --badge-edge: #f3f4fa;
+  --sunday: #ae3a38;
+  --saturday: #2b57ad;
+  --weekday: #3a3d4e;
+  --weekend: 100%;
+  --bar-text: #16171f;
+  --bar-part: 50%;
+  --bar-upcoming: 100%;
+  --bar-done: 100%;
+  --bar-ended: 100%;
+  --game-0: #3454c9; --game-1: #ae2f6b; --game-2: #12693d; --game-3: #7d4e00; --game-4: #7038c0;
+  --game-5: #0b686e; --game-6: #6b5900; --game-7: #1766a3; --game-8: #4c660b; --game-9: #94368b;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+/* 게임을 넘기려고 옆으로 밀 때 브라우저가 뒤로 가기로 받지 않게 한다 */
+html { overscroll-behavior-x: none; }
+html, body { margin: 0; min-height: 100%; }
+
+body {
+  font-family: "Pretendard", "Pretendard Variable", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  font-size: 15px;
+  word-break: keep-all; /* 한글을 낱말 중간에서 끊지 않는다. 긴 이름은 overflow-wrap이 맡는다 */
+  color: var(--text);
+  background: var(--bg-bottom) linear-gradient(var(--bg-top), var(--bg-bottom)) fixed;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+[hidden] { display: none !important; }
+
+/* 빠르게 두 번 눌러도 화면이 확대되거나 글자가 선택되지 않게 한다 */
+button {
+  font: inherit; color: inherit; border: 0; background: none; cursor: pointer;
+  touch-action: manipulation; user-select: none; -webkit-user-select: none;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* 아래 여백은 알림이 떠 있어도 맨 아래 버튼을 그 위로 올려 누를 수 있을 만큼 둔다 */
+#app { max-width: 520px; margin: 0 auto; padding: 14px 14px 84px; }
+
+/* ── 제목 줄 ── */
+header { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+header h1 { font-size: 20px; margin: 0; }
+.summary { margin-left: -6px; padding: 6px; border-radius: 8px; color: var(--sub); font-size: 14px; white-space: nowrap; }
+.summary:active { background: var(--field); }
+.summary:disabled { background: none; cursor: default; }
+.summary:empty { display: none; }
+.summary.all-done { color: var(--done); font-weight: 600; }
+.spacer { flex: 1; }
+
+.chip {
+  padding: 6px 11px; border-radius: 999px; font-size: 12.5px;
+  background: var(--field); color: var(--sub);
+}
+.chip[aria-pressed="true"], .chip.accent { background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--accent); }
+.chip.accent { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
+
+.icon { width: 36px; height: 36px; border-radius: 10px; font-size: 20px; line-height: 1; color: var(--sub); }
+.icon:active { background: var(--field); }
+
+.bar { height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--accent); transition: width 0.2s; }
+.bar.overall { margin: 6px 0 12px; }
+.bar.overall i { background: linear-gradient(90deg, var(--accent), var(--done)); }
+.bar.complete i { background: var(--done); }
+
+/* 보이는 크기는 그대로 두고 손가락으로 누르는 자리만 높이 44px쯤으로 넓힌다. 옆 버튼과는 겹치지 않는다. */
+header button, .month-head button, .stepper .step { position: relative; }
+header button::after, .month-head button::after, .stepper .step::after { content: ""; position: absolute; inset: -3px 0; }
+header button::after { inset: -7px -3px; }
+.month-head button::after { inset: -6px -2px; }
+
+/* 흔한 휴대폰 폭(360, 375)에서는 이름을 조금 줄여 세 자리 진행과 버튼이 한 줄에 들어가게 한다 */
+@media (max-width: 380px) {
+  header { gap: 6px; }
+  header h1 { font-size: 17px; letter-spacing: -0.3px; }
+}
+
+/* 아주 좁은 화면에서는 이름을 빼서 진행과 버튼이 한 줄에 들어가게 한다 */
+@media (max-width: 345px) {
+  header { gap: 6px; }
+  header h1, .month-title .year { display: none; }
+  .summary { margin-left: 0; padding-left: 0; }
+  header .chip { padding: 6px 9px; }
+}
+
+/* 영어는 말이 길다 */
+header .chip { white-space: nowrap; }
+
+/* 게임 아이콘. 그림이 없으면 이름의 첫 글자를 적는다. 크기는 놓는 곳마다 다르다. */
+.art {
+  flex: 0 0 auto; display: grid; place-items: center; overflow: hidden;
+  font-weight: 700; color: #16171f; background: var(--accent); /* 바탕색이 테마를 따르지 않으므로 글자색도 그대로다 */
+}
+.art img, .art canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* ── 게임 아이콘 줄 ── 좌우 여백은 고른 게임의 테두리와 배지가 잘리지 않을 만큼 둔다 */
+#tabs {
+  display: flex; gap: 10px; padding: 8px 8px 10px; margin: 0 -8px; scroll-padding: 0 8px;
+  overflow-x: auto; scrollbar-width: none;
+}
+#tabs::-webkit-scrollbar { display: none; }
+
+.tab { position: relative; flex: 0 0 auto; width: 46px; height: 46px; padding: 0; border-radius: 13px; }
+.tab .art { width: 100%; height: 100%; border-radius: 13px; font-size: 19px; }
+/* 그림 대신 "오늘"이라고 적는 모아보기 */
+.tab .art.today, .card-head .art.today { font-size: 15px; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
+.tab .art.today:lang(en), .card-head .art.today:lang(en) { font-size: 13px; }
+.tab.finished .art { opacity: 0.4; }
+.tab.selected { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.badge {
+  position: absolute; top: -6px; right: -6px; min-width: 19px; height: 19px; padding: 0 5px;
+  border-radius: 10px; border: 2px solid var(--badge-edge); font-size: 10.5px; font-weight: 700; line-height: 15px;
+  background: var(--badge); color: var(--text); text-align: center;
+}
+.badge.urgent { background: var(--urgent); color: var(--on-color); }
+/* 일주일 안에 끝나는 시즌 숙제가 있는 게임 */
+.soon-dot {
+  position: absolute; right: -4px; bottom: -3px; width: 14px; height: 14px;
+  border-radius: 50%; border: 2px solid var(--badge-edge); background: var(--soon-dot);
+}
+.badge.finished { background: var(--done); color: var(--on-color); }
+
+/* ── 게임 카드 ── */
+.card {
+  background: var(--card); border: 1px solid var(--card-border); border-radius: 16px;
+  padding: 14px 10px 10px;
+}
+.card-head { display: flex; align-items: center; gap: 12px; padding: 0 4px; }
+.card-head .art { width: 48px; height: 48px; border-radius: 13px; font-size: 21px; }
+.card-head .title { flex: 1; min-width: 0; }
+.card-head .name { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.card-head .reset { font-size: 12.5px; color: var(--sub); margin-top: 2px; white-space: nowrap; }
+.pill { padding: 3px 11px; border-radius: 999px; font-size: 13px; background: var(--field); color: var(--sub); }
+.pill.complete { background: var(--done); color: var(--on-color); font-weight: 700; }
+.card > .bar { margin: 12px 4px 6px; }
+
+/* 숙제 한 줄: 누르는 영역(.check, .hit)과 횟수 조각(.stepper)을 나란히 둔다 */
+.task { display: flex; align-items: flex-start; min-height: 44px; }
+.check, .hit { padding: 10px 6px; border-radius: 10px; min-height: 44px; }
+.check { flex: 0 0 auto; }
+.hit { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 12px; text-align: left; }
+.check:active, .hit:active { background: var(--field); }
+.box {
+  flex: 0 0 auto; width: 22px; height: 22px; margin-top: 1px; border-radius: 7px;
+  border: 2px solid var(--check-edge); display: grid; place-items: center;
+  color: var(--on-color); font-size: 14px; font-weight: 800;
+  /* 횟수 숙제를 일부만 했으면 아래부터 차오른다 */
+  background: linear-gradient(to top, color-mix(in srgb, var(--accent) 80%, transparent) var(--fill, 0%), transparent var(--fill, 0%));
+}
+.task.done .box { background: var(--done); border-color: var(--done); }
+.task .body { flex: 1; min-width: 0; }
+.task .name { overflow-wrap: anywhere; }
+.task.done .name { text-decoration: line-through; color: var(--sub); }
+
+.meta { display: flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 12.5px; color: var(--kind); }
+.meta .kind {
+  padding: 0 6px 1px; border-radius: 5px; font-size: 11px; font-weight: 600;
+  background: color-mix(in srgb, var(--kind) 22%, transparent);
+}
+.task.done .meta { opacity: 0.55; }
+/* 이름 옆에 자리가 있으면 한 줄로, 없으면 아랫줄에 적는다. ::after는 체크한 뒤의 긴 말이 들어갈 폭을 잡아 둔다. */
+.task.beside .body { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+.task.beside .name { min-width: 0; }
+.task.beside .meta { margin-top: 0; white-space: nowrap; }
+.when[data-wide] { display: inline-grid; }
+.when[data-wide]::after { content: attr(data-wide); height: 0; visibility: hidden; }
+.kind-Weekly { --kind: var(--weekly); }
+.kind-Monthly { --kind: var(--monthly); }
+.kind-Biweekly { --kind: var(--biweekly); }
+.kind-Season { --kind: var(--season); }
+.kind-Daily { --kind: var(--sub); }
+.task.soon { --kind: var(--soon); }
+.task.urgent { --kind: var(--urgent); }
+.dday {
+  flex: 0 0 auto; margin: 10px 4px 0 0; padding: 1px 9px 2px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+  color: var(--kind); background: color-mix(in srgb, var(--kind) 20%, transparent);
+}
+
+/* 횟수 숙제의 − 1/3 + */
+.stepper {
+  flex: 0 0 auto; display: flex; align-items: center; margin-top: 3px; border-radius: 999px;
+  font-size: 14px; font-weight: 600; background: var(--field); color: var(--sub);
+}
+.stepper .step { width: 40px; height: 38px; padding: 0; border-radius: 999px; font-size: 20px; line-height: 1; }
+.stepper .step:active, button.value:active { background: var(--field); }
+.stepper .step:disabled { opacity: 0.3; cursor: default; }
+.stepper .value { min-width: 34px; height: 38px; padding: 0 2px; text-align: center; font-variant-numeric: tabular-nums; }
+.stepper.started { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
+.task.done .stepper { background: color-mix(in srgb, var(--done) 20%, transparent); color: var(--done); }
+
+/* 영상 링크와 노트: 글만 있으면 회색, 링크가 있으면 강조색 */
+.note-button { flex: 0 0 auto; display: grid; place-items: center; width: 40px; height: 44px; padding: 0; border-radius: 10px; color: var(--sub); }
+.note-button.linked { color: var(--accent); }
+.note-button:active { background: var(--field); }
+.note-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.note-text { margin: 0 6px 8px; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.go-link { color: var(--accent); text-decoration: none; }
+.note-links { display: flex; flex-wrap: wrap; gap: 0 10px; margin: -10px 0 -8px; }
+.note-links:empty { display: none; }
+.note-links .link { padding: 10px 6px; font-weight: 600; text-decoration: none; }
+
+/* 영상과 노트가 다 있으면 좁은 화면에서는 횟수 조각을 다음 줄로 내려 이름이 찌그러지지 않게 한다 */
+.task.noted.filmed { flex-wrap: wrap; }
+.task.noted.filmed .hit { flex: 1 1 min(130px, 100% - 166px); }
+.task.noted.filmed .stepper { margin-left: auto; margin-bottom: 6px; }
+
+/* 편집 중에 줄 오른쪽에 적는 안내 */
+.go { flex: 0 0 auto; margin-top: 2px; font-size: 13px; color: var(--accent); }
+
+.card-foot { display: flex; gap: 8px; margin: 8px 4px 0; }
+.quiet {
+  flex: 1; padding: 11px 8px; border-radius: 10px; font-size: 13.5px;
+  color: var(--sub); background: var(--quiet);
+}
+.quiet:active { background: var(--field); }
+.section {
+  display: flex; align-items: center; gap: 9px; width: 100%; padding: 12px 6px 6px;
+  color: var(--sub); font-size: 13px; font-weight: 600;
+}
+.section::after { content: ""; order: 1; flex: 1; height: 1px; background: var(--line); }
+.section .soon { color: var(--soon); font-size: 12px; }
+.section .num { order: 2; font-weight: 400; }
+.section .chev { order: 3; font-size: 11px; }
+button.section { min-height: 44px; padding: 8px 6px; border-radius: 10px; }
+button.section:active { background: var(--field); }
+button.section[aria-expanded="false"] { margin-top: 4px; background: var(--quiet); }
+
+/* 모아보기의 게임 제목. 누르면 그 게임을 펼친다. */
+.game-line { gap: 8px; padding: 10px 6px 8px; border-radius: 10px; color: var(--text); }
+.game-line:active { background: var(--field); }
+.game-line .art { width: 22px; height: 22px; border-radius: 6px; font-size: 12px; }
+.game-line .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-line .num { flex: 0 0 auto; font-size: 12.5px; color: var(--sub); }
+.game-line .num.urgent { color: var(--urgent); font-weight: 600; }
+.game-line .chev { color: var(--sub); }
+
+/* 행동력과 리딤코드 */
+.extras { display: flex; align-items: center; gap: 8px; margin: 10px 4px 2px; }
+.extras .chip { padding: 9px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+/* 행동력이 찬 만큼 바탕을 칠한다 */
+.extras .chip.set {
+  --tint: color-mix(in srgb, var(--accent) 20%, transparent); min-width: 0; color: var(--text); text-align: left;
+  background: linear-gradient(to right, var(--tint) var(--fill, 0%), transparent var(--fill, 0%)) var(--field);
+}
+.extras .chip.set.full { --tint: color-mix(in srgb, var(--soon) 20%, transparent); }
+.extras .chip.accent { flex: 0 0 auto; }
+.extras .chip.full, .stamina-row .num.full { color: var(--soon); }
+.stamina-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px; border-radius: 10px; text-align: left; font-size: 14px; }
+.stamina-row:active { background: var(--field); }
+.stamina-row .art { width: 22px; height: 22px; border-radius: 6px; font-size: 12px; }
+.stamina-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stamina-row .num { flex: 0 0 auto; font-size: 12.5px; color: var(--sub); font-variant-numeric: tabular-nums; }
+.quiet.codes { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
+
+.code-game { display: flex; align-items: center; gap: 9px; margin: 8px 6px 4px; font-weight: 600; }
+.code-game .art { width: 24px; height: 24px; border-radius: 7px; font-size: 13px; }
+.code { display: flex; align-items: center; border-radius: 10px; }
+.pick-code { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 12px; padding: 10px 6px; min-height: 44px; cursor: pointer; }
+.pick-code input { flex: 0 0 auto; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--done); }
+.pick-code .body { display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.pick-code .head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.pick-code .name { font-weight: 600; user-select: text; -webkit-user-select: text; }
+.code.used .body { opacity: 0.55; }
+.code.used .name { text-decoration: line-through; }
+.tag { padding: 0 6px 1px; border-radius: 5px; font-size: 11px; font-weight: 600; color: var(--sub); background: var(--field); }
+.tag.good { color: var(--done); background: color-mix(in srgb, var(--done) 18%, transparent); }
+.tag.bad { color: var(--urgent); background: color-mix(in srgb, var(--urgent) 14%, transparent); }
+.code .link { padding: 14px 8px; font-weight: 600; text-decoration: none; }
+.code .copy { min-width: 58px; text-align: center; } /* 글자가 "썼어요"로 바뀌어도 줄이 다시 나뉘지 않게 한다 */
+.code .copy.did { padding: 10px 6px; background: var(--accent); color: var(--on-color); }
+.copy-box { position: fixed; opacity: 0; pointer-events: none; }
+.thirds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+/* 쓴 행동력을 빼는 버튼. 칸 수는 게임마다 다르다. */
+.quick { display: grid; gap: 6px; }
+.quick button { height: 44px; padding: 0; border-radius: 10px; font-size: 14px; white-space: nowrap; background: var(--field); font-variant-numeric: tabular-nums; }
+.quick button:active { background: var(--field-active); }
+
+/* 템플릿에 새로 더해진 숙제 */
+.fresh {
+  display: flex; align-items: center; margin: 8px 4px 0; padding: 0 4px 0 12px; border-radius: 10px;
+  font-size: 13.5px; background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.fresh span { flex: 1; min-width: 0; }
+.fresh .link { padding: 12px; font-weight: 600; }
+
+/* 끝난 일정: 제목을 누르면 펼치고, 오른쪽 버튼으로 모두 지운다 */
+.ended-line { display: flex; align-items: center; }
+.ended-line .section { flex: 1; min-width: 0; padding: 12px 6px; color: var(--muted); }
+.link { flex: 0 0 auto; padding: 12px 6px; border-radius: 10px; font-size: 13px; color: var(--accent); }
+.link:active { background: var(--field); }
+.section.ending { color: var(--soon); }
+.section.ending .num { color: var(--sub); }
+
+/* 일일 구역과 주간·월간 구역은 제목 색으로도 구분한다 */
+.section.daily { color: var(--text); }
+.section.periodic { color: var(--weekly); }
+.section.periodic::after { background: color-mix(in srgb, var(--weekly) 30%, transparent); }
+.section.daily .num, .section.periodic .num { color: var(--sub); }
+
+.note { margin: 4px 0; padding: 8px 6px; font-size: 13px; color: var(--sub); }
+.note.good { color: var(--done); }
+
+/* 옆으로 미는 것은 app.js가 받는다. 넘길 때 옆으로 움직이는 카드가 화면을 가로로 밀지 않게 한다. */
+main { overflow-x: clip; touch-action: pan-y pinch-zoom; }
+
+/* ── 이벤트 달력 ── */
+.task.inactive { opacity: 0.5; }
+.task button:disabled { cursor: default; }
+.calendar { padding: 14px 8px 4px; }
+.card + .card { margin-top: 10px; padding-top: 4px; }
+
+/* 제목: 달은 크게, 연도는 작게. 오른쪽에 오늘 · 이전/다음 달 */
+.month-head { display: flex; align-items: center; gap: 4px; margin: 0 2px 12px 8px; }
+.month-title { display: flex; align-items: baseline; gap: 8px; font-size: 21px; font-weight: 700; }
+.month-title .year { font-size: 13.5px; font-weight: 400; color: var(--sub); }
+.month-head .chip { margin-right: 4px; }
+.month-head .nav { width: 34px; height: 34px; border-radius: 10px; font-size: 20px; line-height: 1; color: var(--sub); }
+.month-head .nav:active { background: var(--field); }
+
+.weekdays {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding-bottom: 7px;
+  font-size: 12px; font-weight: 600; text-align: center; color: var(--sub);
+}
+.weekdays .sunday { color: color-mix(in srgb, var(--sunday) var(--weekend), transparent); }
+.weekdays .saturday { color: color-mix(in srgb, var(--saturday) var(--weekend), transparent); }
+
+/* 날짜 칸은 한 주의 모든 줄을 차지하고, 막대는 둘째 줄부터 그 위에 놓인다 (줄 높이는 app.js의 weekRow가 정한다) */
+.week {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding-bottom: 4px;
+  border-top: 1px solid var(--faint-line);
+}
+.day {
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  margin: 3px 1px 0; padding: 1px 0; border: 1px solid transparent; border-radius: 9px;
+  font-size: 13px; color: var(--weekday);
+}
+.day.sunday { color: var(--sunday); }
+.day.saturday { color: var(--saturday); }
+.day.outside .number { opacity: 0.35; }
+.day .number { min-width: 22px; height: 22px; padding: 0 4px; border-radius: 11px; line-height: 22px; text-align: center; }
+/* 오늘은 숫자에 동그라미를 치고 칸 전체에 옅은 띠를 깐다 */
+.day.today { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.day.today .number { background: var(--accent); color: var(--on-color); font-weight: 700; }
+/* 줄이 모자라 그리지 못한 일정 수는 막대 아래에 적는다 */
+.day .more { font-size: 10.5px; line-height: 13px; color: var(--sub); }
+.day[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+/* 게임 색을 옅게 깐 막대. 시작하는 칸에만 또렷한 색 띠(::before)가 붙는다. */
+.event-bar {
+  pointer-events: none; display: flex; align-items: center; gap: 5px; min-width: 0;
+  margin: 1px 2px; padding: 0 5px 0 4px; border-radius: 5px;
+  font-size: 11px; font-weight: 600; white-space: nowrap;
+  background: color-mix(in srgb, var(--game) 34%, transparent);
+  color: color-mix(in srgb, var(--game) var(--bar-part), var(--bar-text));
+}
+.event-bar::before { content: ""; flex: 0 0 3px; height: 10px; border-radius: 1.5px; background: var(--game); }
+.event-bar .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.event-bar.from-earlier { margin-left: 0; padding-left: 6px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.event-bar.from-earlier::before { display: none; }
+.event-bar.to-later { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* 하루도 안 남은 일정만 꽉 채운 붉은 막대로 눈에 띄게 한다 */
+.event-bar.urgent { padding-left: 6px; background: var(--urgent); color: var(--on-color); }
+.event-bar.urgent::before { display: none; }
+.event-bar.upcoming {
+  background: color-mix(in srgb, var(--game) 15%, transparent);
+  color: color-mix(in srgb, var(--game) var(--bar-upcoming), transparent); font-weight: 400;
+}
+.event-bar.upcoming::before { opacity: 0.6; }
+.event-bar.done {
+  background: color-mix(in srgb, var(--game) 11%, transparent);
+  color: color-mix(in srgb, var(--game) var(--bar-done), transparent); font-weight: 400;
+}
+.event-bar.done::before { opacity: 0.4; }
+.event-bar.ended { background: color-mix(in srgb, var(--muted) 12%, transparent); color: color-mix(in srgb, var(--muted) var(--bar-ended), transparent); font-weight: 400; }
+.event-bar.ended::before { background: color-mix(in srgb, var(--muted) 40%, transparent); }
+
+.event-row { display: flex; align-items: center; }
+/* 좁은 화면에서는 횟수 조각을 다음 줄로 내려 이름과 기간이 잘리지 않게 한다 */
+.event-row .task { flex: 1; flex-wrap: wrap; min-width: 0; }
+.event-row .hit { flex: 1 1 min(200px, 100% - 34px); }
+/* 영상과 노트 아이콘은 이름과 같은 줄에 남긴다 */
+.event-row :is(.noted, .filmed) .hit { flex-basis: min(160px, 100% - 74px); }
+.event-row .noted.filmed .hit { flex-basis: min(160px, 100% - 114px); }
+.event-row .name .art { display: inline-grid; width: 18px; height: 18px; margin-right: 6px; border-radius: 5px; font-size: 11px; vertical-align: -3px; }
+.event-row .stepper { margin-left: auto; margin-bottom: 6px; }
+.event-row .body { padding-left: 10px; border-left: 3px solid var(--game); }
+.event-meta { flex-wrap: wrap; justify-content: space-between; row-gap: 3px; color: var(--sub); }
+.event-meta .detail { min-width: 0; overflow-wrap: anywhere; }
+.event-meta .dates { white-space: nowrap; } /* 자리가 모자라면 기간을 통째로 다음 줄에 적는다 */
+/* 남은 시간 꼬리표: 상태 색을 옅게 깐 알약 */
+.event-meta .phase {
+  --phase: var(--game);
+  flex: 0 0 auto; padding: 1px 8px 2px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  color: var(--phase); background: color-mix(in srgb, var(--phase) 15%, transparent);
+}
+.event-meta .phase:empty { display: none; }
+.task.soon .event-meta .phase { --phase: var(--soon); }
+.task.urgent .event-meta .phase { --phase: var(--urgent); }
+.task.inactive .event-meta .phase { --phase: var(--muted); }
+.task.done .event-meta .phase { --phase: var(--done); }
+.event-links { flex: 0 0 auto; display: flex; flex-direction: column; }
+.event-links > * { padding: 9px 8px; border-radius: 8px; font-size: 13px; line-height: 1.2; color: var(--accent); text-decoration: none; }
+.event-links > :active { background: var(--field); }
+
+/* ── 로그인 ── */
+.login {
+  max-width: 364px; margin: 0 auto; padding: clamp(24px, 13dvh, 136px) 22px 24px;
+  display: flex; flex-direction: column; align-items: center; gap: 16px;
+}
+.login h1 { margin: 0; font-size: 24px; }
+.login .field { width: 100%; }
+.login .hint { margin: 0; line-height: 1.5; }
+.login .welcome { margin: -10px 0 10px; text-align: center; }
+.login input, .login button { width: 100%; height: 46px; border-radius: 12px; border: 0; font: inherit; }
+.login input { padding: 0 14px; font-size: 16px; background: var(--field); color: var(--text); }
+.login input:focus { outline: 2px solid var(--accent); }
+.login button { background: var(--accent); color: var(--on-color); font-weight: 600; }
+.login button.plain { height: 44px; background: none; color: var(--accent); font-size: 14px; }
+.login .secret { position: relative; }
+.login .secret input { padding-right: 70px; }
+.login #reveal { position: absolute; right: 0; top: 0; width: 66px; background: transparent; color: var(--accent); font-size: 14px; }
+.login button:disabled { opacity: 0.6; }
+.login .error:empty { display: none; }
+.login .hint { width: 100%; }
+.error { min-height: 1.4em; margin: 0; font-size: 13px; color: var(--urgent); text-align: center; }
+
+/* ── 아래에서 올라오는 창 ── */
+.sheet {
+  position: fixed; inset: auto 0 0; width: 100%; max-width: 520px; max-height: 92dvh; margin: 0 auto; padding: 0;
+  border: 0; border-radius: 18px 18px 0 0; background: var(--sheet); color: var(--text); overflow-y: auto; overscroll-behavior: contain;
+  scroll-padding: 60px 0 72px;
+}
+.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
+.sheet[open] { animation: rise 0.16s ease-out; }
+@keyframes rise { from { transform: translateY(24px); opacity: 0.4; } }
+.sheet-body {
+  display: flex; flex-direction: column; padding: 0 14px calc(16px + env(safe-area-inset-bottom));
+}
+.sheet-head {
+  display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 1;
+  padding: 6px 0; background: var(--sheet); border-bottom: 1px solid var(--card-border); margin-bottom: 12px;
+}
+.sheet h2 { margin: 0 6px; flex: 1; font-size: 17px; font-weight: 600; outline: none; overflow-wrap: anywhere; }
+.sheet .dismiss { width: 44px; height: 44px; background: var(--sheet-item); font-size: 23px; }
+.main-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.main-menu > .sheet-head, .main-menu > hr, .main-menu > .wide { grid-column: 1 / -1; }
+.main-menu > .item { background: var(--sheet-item); font-size: 14px; line-height: 1.35; min-height: 50px; text-align: center; overflow-wrap: anywhere; }
+.main-menu > .item:active, .sheet .dismiss:active { background: var(--field); }
+.main-menu > .item.danger { background: color-mix(in srgb, var(--urgent) 8%, transparent); }
+.order-list h3 { font-size: 13px; color: var(--sub); margin: 14px 6px 6px; }
+.order-row { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-bottom: 1px solid var(--card-border); }
+.order-row .art { width: 34px; height: 34px; border-radius: 10px; }
+.order-row .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.order-row button { width: 44px; height: 44px; background: var(--field); color: var(--accent); }
+.order-row button:disabled { opacity: 0.35; cursor: default; }
+.item { padding: 14px 10px; text-align: left; border-radius: 10px; font-size: 16px; }
+.item:active { background: var(--field); }
+.item.dim { color: var(--sub); }
+.item.danger { color: var(--urgent); }
+/* 템플릿의 게임 한 줄 */
+.item.template { display: flex; align-items: center; gap: 12px; padding: 9px 10px; }
+.item.template > .detail { flex: 0 0 auto; }
+.item.template:disabled { opacity: 0.45; cursor: default; }
+.template .art { width: 40px; height: 40px; border-radius: 11px; font-size: 17px; }
+.template .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.template .chev { font-size: 20px; color: var(--sub); }
+.template .take { flex: 0 0 auto; font-size: 14px; font-weight: 600; color: var(--accent); }
+.detail { font-size: 12.5px; color: var(--sub); }
+.sheet hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+
+/* 횟수 바로 고르기 */
+.counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); gap: 8px; }
+.counts button {
+  height: 52px; border-radius: 12px; font-size: 18px; font-weight: 600;
+  background: var(--field); font-variant-numeric: tabular-nums;
+}
+.counts button[aria-pressed="true"] { background: var(--accent); color: var(--on-color); }
+
+/* 숙제 추가·수정. 16px보다 작은 입력칸은 아이폰이 화면을 확대한다. */
+.fields { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0 4px; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > .label { font-size: 13px; color: var(--sub); }
+.fields input:not([type="radio"], [type="checkbox"]) {
+  width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 10px;
+  font: inherit; font-size: 16px; background: var(--field); color: var(--text);
+}
+.fields textarea {
+  display: block; width: 100%; min-height: 84px; padding: 10px 12px; border: 0; border-radius: 10px; resize: vertical;
+  font: inherit; font-size: 16px; line-height: 1.45; background: var(--field); color: var(--text);
+}
+.fields input:not([type="radio"], [type="checkbox"]):focus, .fields textarea:focus { outline: 2px solid var(--accent); }
+.period { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.weeks, .period > .hint { grid-column: 1 / -1; }
+.weeks { display: flex; gap: 6px; }
+.period > .hint:empty { display: none; }
+.weeks .chip { flex: 1; padding: 9px 0; }
+.amount-line { display: flex; align-items: center; gap: 12px; }
+.fields .stepper { margin: 0; }
+.fields .stepper .step { width: 46px; height: 42px; }
+.fields .stepper .value { display: flex; align-items: center; justify-content: center; min-width: 60px; height: 42px; }
+.fields .stepper .amount { height: 34px; padding: 0; text-align: right; font-weight: 600; background: none; color: inherit; }
+.fields > .amount-line .amount { width: 96px; text-align: center; }
+/* 목표치와 그때까지 남은 시간 */
+.goal-line { display: flex; align-items: center; gap: 12px; }
+.fields .goal-line input { flex: 0 0 auto; width: 96px; }
+.hint { font-size: 13px; color: var(--sub); }
+
+/* 휴대폰 알림을 받는 곳 */
+.target { display: flex; flex-direction: column; gap: 14px; }
+.current { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border-radius: 12px; background: var(--quiet); overflow-wrap: anywhere; }
+.test .chip { padding: 10px 14px; font-size: 13.5px; }
+.test .chip:disabled { opacity: 0.5; }
+
+/* 일정을 넣을 게임 고르기 */
+.games { display: flex; flex-wrap: wrap; gap: 12px; padding: 4px; }
+.games label { position: relative; width: 40px; height: 40px; }
+.games input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.games .art { height: 100%; border-radius: 11px; font-size: 17px; opacity: 0.45; }
+.games input:checked + .art { opacity: 1; outline: 2px solid var(--accent); outline-offset: 2px; }
+.games input:focus-visible + .art { outline: 2px solid var(--text); outline-offset: 2px; }
+
+.segments { display: flex; gap: 6px; }
+.segments label { flex: 1; position: relative; }
+.segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.segments span { display: grid; place-items: center; height: 42px; border-radius: 10px; background: var(--field); }
+.segments input:checked + span { background: var(--accent); color: var(--on-color); font-weight: 600; }
+.segments input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.switch { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 14px; }
+.switch input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+
+/* 템플릿에서 가져올 숙제 고르기 */
+.picks { display: flex; flex-direction: column; }
+.picks .link { align-self: flex-end; margin-top: -8px; }
+.pick { min-height: 44px; border-top: 1px solid var(--faint-line); }
+.pick .name { flex: 1; min-width: 0; padding: 6px 0; font-size: 15px; overflow-wrap: anywhere; }
+.pick input, .pick .detail { flex: 0 0 auto; }
+p.hint { margin: 0; }
+.hint.lead { margin: 0 6px 8px; }
+
+.fields .error { text-align: left; min-height: 0; }
+.fields .error:empty { display: none; }
+.icon-line { display: flex; align-items: center; gap: 10px; }
+.icon-line .art { width: 56px; height: 56px; border-radius: 15px; font-size: 23px; }
+.icon-line .pick { height: 42px; padding: 0 16px; border-radius: 10px; background: var(--field); }
+.icon-line .pick:active { opacity: 0.7; }
+.actions { display: flex; gap: 8px; position: sticky; bottom: 0; z-index: 1; background: var(--sheet); padding: 8px 0; }
+.actions button, .fields > .primary { height: 46px; padding: 0 20px; border-radius: 12px; font-weight: 600; background: var(--field); }
+.actions button:disabled { opacity: 0.5; }
+.actions > :first-child:not(.danger) { margin-left: auto; }
+.actions .danger { color: var(--urgent); }
+.fields .primary { background: var(--accent); color: var(--on-color); }
+.steps { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+
+/* ── 알림 ── */
+.notices {
+  position: fixed; inset: auto 14px calc(18px + env(safe-area-inset-bottom)); pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.notices > * {
+  max-width: 492px; margin: 0; border-radius: 14px; pointer-events: auto;
+  background: var(--toast); box-shadow: 0 6px 24px var(--toast-shadow);
+}
+.offline { padding: 9px 16px; font-size: 13px; color: var(--urgent); }
+.toast { display: flex; align-items: center; padding: 4px 6px 4px 16px; font-size: 14px; }
+.toast span { min-width: 0; padding: 9px 10px 9px 0; overflow-wrap: anywhere; }
+.toast .undo { flex: 0 0 auto; padding: 10px 12px; border-radius: 10px; font-weight: 600; color: var(--accent); }
+.toast .undo:active { background: var(--field); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::backdrop { animation: none !important; transition: none !important; }
+}

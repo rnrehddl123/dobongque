@@ -1,0 +1,218 @@
+//! 요청 본문의 항목. 모르는 항목과 겹친 항목을 거부하고, 적지 않은 항목은 지금 값을 유지한다.
+
+use homework_core::codes::RedeemCode;
+use homework_core::json::Json;
+use homework_core::ops::{GameOptions, TaskOptions};
+use homework_core::stamina::{self, Stamina};
+use homework_core::{DateTime, Game, Invalid, TaskKind, Weekday};
+
+pub const GAME: &[&str] = &[
+    "name",
+    "resetTime",
+    "weeklyResetDay",
+    "monthlyResetTime",
+    "biweeklyAnchor",
+    "collapsed",
+    "paused",
+    "muted",
+    "presetId",
+    "icon",
+];
+pub const TASK: &[&str] = &[
+    "name",
+    "kind",
+    "optional",
+    "target",
+    "resetTimeOverride",
+    "biweeklyAnchor",
+    "startDate",
+    "endDate",
+    "endTimeOverride",
+    "sourceKey",
+    "sourceUrl",
+    "video",
+    "note",
+];
+/// 템플릿. 만들 때는 `tasks`도 받는다.
+pub const TEMPLATE: &[&str] = &["name", "resetTime", "weeklyResetDay", "monthlyResetTime", "biweeklyAnchor", "note"];
+pub const NEW_TEMPLATE: &[&str] =
+    &["name", "resetTime", "weeklyResetDay", "monthlyResetTime", "biweeklyAnchor", "note", "tasks"];
+/// 템플릿을 조회한 모양 그대로 보낼 수 있게 `isOptional`도 받는다.
+pub const TEMPLATE_TASK: &[&str] =
+    &["name", "kind", "optional", "isOptional", "target", "resetTimeOverride", "biweeklyAnchor"];
+/// 템플릿의 이벤트. 언제나 시즌 숙제다. 새로 넣을 때만 `sourceKey`를 받는다.
+pub const TEMPLATE_EVENT: &[&str] = &[
+    "name",
+    "optional",
+    "isOptional",
+    "target",
+    "resetTimeOverride",
+    "startDate",
+    "endDate",
+    "endTimeOverride",
+    "sourceUrl",
+    "video",
+    "note",
+];
+
+/// 관리자가 적는 리딤코드
+pub const CODE: &[&str] = &["code", "rewards", "expires", "url", "verified"];
+
+type Result<T> = std::result::Result<T, Invalid>;
+
+pub struct Fields(Vec<(String, Json)>);
+
+fn bad<T>(key: &str) -> Result<T> {
+    Err(Invalid(format!("'{key}' 값을 확인하세요.")))
+}
+
+impl Fields {
+    pub fn new(body: Json, allowed: &[&str]) -> Result<Self> {
+        let Json::Object(fields) = body else { return Err(Invalid("JSON 형식을 확인하세요.".into())) };
+        for (i, (name, _)) in fields.iter().enumerate() {
+            if !allowed.contains(&name.as_str()) || fields[..i].iter().any(|(other, _)| other == name) {
+                let allowed = allowed.join(", ");
+                return Err(Invalid(format!(
+                    "잘못되었거나 중복된 항목입니다. '{name}'. 쓸 수 있는 항목은 {allowed}입니다."
+                )));
+            }
+        }
+        Ok(Self(fields))
+    }
+
+    fn get(&self, key: &str) -> Option<&Json> {
+        self.0.iter().find(|(name, _)| name == key).map(|(_, value)| value)
+    }
+
+    pub fn text(&self, key: &str, fallback: String) -> Result<String> {
+        match self.get(key) {
+            None => Ok(fallback),
+            Some(Json::String(text)) => Ok(text.clone()),
+            Some(_) => bad(key),
+        }
+    }
+
+    /// 글자 목록. 적지 않았으면 None.
+    pub fn texts(&self, key: &str) -> Result<Option<Vec<String>>> {
+        let Some(value) = self.get(key) else { return Ok(None) };
+        let Json::Array(items) = value else { return bad(key) };
+        let text = |item: &Json| if let Json::String(text) = item { Ok(text.clone()) } else { bad(key) };
+        items.iter().map(text).collect::<Result<_>>().map(Some)
+    }
+
+    /// 새 템플릿에 넣을 숙제들. 적지 않았으면 비어 있다.
+    pub fn new_tasks(&self) -> Result<Vec<TaskOptions>> {
+        let Some(value) = self.get("tasks") else { return Ok(vec![]) };
+        let Json::Array(items) = value else { return bad("tasks") };
+        let blank = || TaskOptions::new("", TaskKind::Daily);
+        items.iter().map(|item| Self::new(item.clone(), TEMPLATE_TASK)?.task(blank())).collect()
+    }
+
+    pub fn nullable(&self, key: &str, fallback: Option<String>) -> Result<Option<String>> {
+        match self.get(key) {
+            None => Ok(fallback),
+            Some(Json::Null) => Ok(None),
+            Some(_) => self.text(key, String::new()).map(Some),
+        }
+    }
+
+    /// 안에 든 객체. 적지 않았으면 None.
+    pub fn object(&self, key: &str, allowed: &[&str]) -> Result<Option<Self>> {
+        self.get(key).map(|value| Self::new(value.clone(), allowed)).transpose()
+    }
+
+    pub fn flag(&self, key: &str, fallback: Option<bool>) -> Result<bool> {
+        match (self.get(key), fallback) {
+            (Some(Json::Bool(value)), _) => Ok(*value),
+            (None, Some(fallback)) => Ok(fallback),
+            _ => bad(key),
+        }
+    }
+
+    pub fn number(&self, key: &str, fallback: Option<i32>) -> Result<i32> {
+        self.get(key).map_or(fallback, Json::as_i32).map_or_else(|| bad(key), Ok)
+    }
+
+    pub fn revision(&self, key: &str) -> Result<Option<i64>> {
+        match self.get(key) {
+            None => Ok(None),
+            Some(Json::Number(n)) => n.as_i64().filter(|n| *n >= 0).map_or_else(|| bad(key), |n| Ok(Some(n))),
+            _ => bad(key),
+        }
+    }
+
+    fn day(&self, key: &str, fallback: Option<DateTime>) -> Result<Option<DateTime>> {
+        match self.get(key) {
+            None => Ok(fallback),
+            Some(Json::Null) => Ok(None),
+            Some(Json::String(text)) => DateTime::parse_day(text).map_or_else(|| bad(key), |day| Ok(Some(day))),
+            Some(_) => bad(key),
+        }
+    }
+
+    /// 적은 날까지 쓸 수 있으므로 다음 날 자정에 끝난다.
+    pub fn code(&self) -> Result<RedeemCode> {
+        let code = RedeemCode {
+            code: self.text("code", String::new())?.trim().into(),
+            rewards: self.text("rewards", String::new())?.trim().into(),
+            verified: self.flag("verified", Some(true))?,
+            added_at: None,
+            expires_at: self.day("expires", None)?.map(|day| day.plus_days(1)),
+            url: self.nullable("url", None)?,
+        };
+        code.check().map(|()| code)
+    }
+
+    /// 적지 않은 값은 지금 것을, 처음이면 그 게임에서 알려진 것을 쓴다.
+    pub fn stamina(&self, game: &Game, now: DateTime) -> Result<Stamina> {
+        let (old, (max, seconds)) = (game.stamina.as_ref(), stamina::defaults(game));
+        let stamina = Stamina {
+            count: self.number("count", old.map(|old| old.now(now)))?,
+            max: self.number("max", max)?,
+            seconds: self.number("seconds", seconds)?,
+            at: now,
+        };
+        Ok(stamina.following(old))
+    }
+
+    fn choice<T>(&self, key: &str, fallback: T, parse: fn(&str) -> Option<T>) -> Result<T> {
+        match self.get(key) {
+            None => Ok(fallback),
+            Some(Json::String(text)) => parse(text).map_or_else(|| bad(key), Ok),
+            Some(_) => bad(key),
+        }
+    }
+
+    pub fn game(&self, g: GameOptions) -> Result<GameOptions> {
+        Ok(GameOptions {
+            name: self.text("name", g.name)?,
+            reset_time: self.text("resetTime", g.reset_time)?,
+            weekly_reset_day: self.choice("weeklyResetDay", g.weekly_reset_day, Weekday::from_name)?,
+            monthly_reset_time: self.nullable("monthlyResetTime", g.monthly_reset_time)?,
+            biweekly_anchor: self.day("biweeklyAnchor", g.biweekly_anchor)?,
+            collapsed: self.flag("collapsed", Some(g.collapsed))?,
+            paused: self.flag("paused", Some(g.paused))?,
+            muted: self.flag("muted", Some(g.muted))?,
+            preset_id: self.nullable("presetId", g.preset_id)?,
+            icon: self.nullable("icon", g.icon)?,
+        })
+    }
+
+    pub fn task(&self, t: TaskOptions) -> Result<TaskOptions> {
+        Ok(TaskOptions {
+            name: self.text("name", t.name)?,
+            kind: self.choice("kind", t.kind, TaskKind::from_name)?,
+            is_optional: self.flag("optional", Some(self.flag("isOptional", Some(t.is_optional))?))?,
+            target: self.number("target", Some(t.target))?,
+            reset_time_override: self.nullable("resetTimeOverride", t.reset_time_override)?,
+            biweekly_anchor: self.day("biweeklyAnchor", t.biweekly_anchor)?,
+            start_date: self.day("startDate", t.start_date)?,
+            end_date: self.day("endDate", t.end_date)?,
+            end_time_override: self.nullable("endTimeOverride", t.end_time_override)?,
+            source_key: self.nullable("sourceKey", t.source_key)?,
+            source_url: self.nullable("sourceUrl", t.source_url)?,
+            video: self.nullable("video", t.video)?,
+            note: self.nullable("note", t.note)?,
+        })
+    }
+}

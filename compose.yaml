@@ -1,0 +1,28 @@
+services:
+  homework:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${HW_BIND:-127.0.0.1}:${HW_PORT:-8080}:8080"
+    environment:
+      HW_DATA_KEY: "${HW_DATA_KEY:?Set HW_DATA_KEY in .env}"
+      HW_TRUSTED_PROXY: "${HW_TRUSTED_PROXY:-}"
+      HW_NOTIFY: "${HW_NOTIFY:-}"
+      HW_SIGNUP: "${HW_SIGNUP:-}"
+    volumes:
+      - "${HW_DATA_PATH:-homework-data}:/data"
+      # 웹에서 내려받을 위젯. 서버는 읽기만 한다.
+      - "${HW_CLIENT_PATH:-./client}:/client:ro"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "/homework-server", "health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+volumes:
+  homework-data:

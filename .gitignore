@@ -1,0 +1,20 @@
+# 빌드 결과
+/target/
+/dist/
+/client/
+/data/
+
+# 비밀 값과 개인 데이터
+.env
+*.enc
+server-data/
+data.json
+data.*.json
+data.error.log
+body.json
+
+# 임시 파일
+*.part
+*.tmp
+.DS_Store
+Thumbs.db

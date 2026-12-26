@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- 도봉산 능선과 해 위에 퀘스트 느낌표를 둔다. -->
+  <defs>
+    <linearGradient id="b" gradientUnits="userSpaceOnUse" x1="48" y1="0" x2="464" y2="512"><stop offset="0" stop-color="#6C9DFF"/><stop offset=".55" stop-color="#4557E6"/><stop offset="1" stop-color="#33279F"/></linearGradient>
+    <linearGradient id="w" gradientUnits="userSpaceOnUse" x1="0" y1="112" x2="0" y2="512"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#D3DDFF"/></linearGradient>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="212" x2="0" y2="476"><stop offset="0" stop-color="#FFE08A"/><stop offset="1" stop-color="#FFB932"/></linearGradient>
+    <radialGradient id="s"><stop offset="0" stop-color="#FFF1B8" stop-opacity=".75"/><stop offset="1" stop-color="#FFF1B8" stop-opacity="0"/></radialGradient>
+    <mask id="m"><rect width="512" height="512" rx="116" fill="#fff"/></mask>
+  </defs>
+  <g mask="url(#m)">
+    <rect width="512" height="512" fill="url(#b)"/>
+    <circle cx="376" cy="136" r="136" fill="url(#s)"/>
+    <circle cx="376" cy="136" r="45" fill="#FFE58A"/>
+    <path d="M0 344C23.9 344 47.8 272 71.7 272C88.7 272 105.8 288 122.9 288C143.4 288 163.8 200 184.3 200C208.2 200 232.1 248 256 248C290.1 248 324.3 152 358.4 152C382.3 152 406.2 215.1 430.1 232C457.4 251.3 484.7 288 512 288V512H0Z" fill="#fff" opacity=".3"/>
+    <path d="M0 435.2C20.5 435.2 41 381.4 61.4 381.4C75.1 381.4 88.7 385.3 102.4 385.3C117.8 385.3 133.1 293.5 148.5 273.9C159.6 259.7 170.7 258.6 181.8 258.6C191.1 258.6 200.5 304.6 209.9 304.6C219.3 304.6 228.7 172.6 238.1 151C249.2 125.5 260.3 128 271.4 128C283.3 128 295.3 273.9 307.2 273.9C319.1 273.9 331.1 235.6 343 227.8C353.3 221.2 363.5 220.2 373.8 220.2C385.7 220.2 397.7 326.2 409.6 343C426.7 367.1 443.7 360.4 460.8 373.8C477.9 387.1 494.9 442.9 512 442.9V512H0Z" fill="url(#w)"/>
+    <path d="M220.5 282A48 48 0 1 1 313.5 282L290.2 372A24 24 0 0 1 243.8 372ZM231 439a36 36 0 1 0 72 0a36 36 0 1 0 -72 0Z" fill="url(#g)" stroke="#2F2BA8" stroke-width="30" stroke-linejoin="round" paint-order="stroke"/>
+  </g>
+</svg>

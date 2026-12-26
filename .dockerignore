@@ -1,0 +1,12 @@
+# 서버를 만드는 데 쓰는 것만 보낸다. 같은 폴더의 data와 .env는 이미지에 들어가지 않는다.
+**
+!Cargo.toml
+!Cargo.lock
+!crates/
+!crates/**
+!web/
+!web/**
+**/.env*
+**/*.enc
+**/*.sync.json
+**/data.json

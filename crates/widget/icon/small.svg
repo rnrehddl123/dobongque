@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- 24화소 이하. 뒤쪽 능선과 빛무리를 빼고, 느낌표를 16화소의 칸(32)에 맞춰 또렷하게 한다. -->
+  <defs>
+    <linearGradient id="b" gradientUnits="userSpaceOnUse" x1="48" y1="0" x2="464" y2="512"><stop offset="0" stop-color="#6C9DFF"/><stop offset=".55" stop-color="#4557E6"/><stop offset="1" stop-color="#33279F"/></linearGradient>
+    <linearGradient id="w" gradientUnits="userSpaceOnUse" x1="0" y1="112" x2="0" y2="512"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#C6D2FF"/></linearGradient>
+    <mask id="m"><rect width="512" height="512" rx="104" fill="#fff"/></mask>
+  </defs>
+  <g mask="url(#m)">
+    <rect width="512" height="512" fill="url(#b)"/>
+    <circle cx="416" cy="112" r="50" fill="#FFE58A"/>
+    <path d="M0 435.2C20.5 435.2 41 381.4 61.4 381.4C75.1 381.4 88.7 385.3 102.4 385.3C117.8 385.3 133.1 293.5 148.5 273.9C159.6 259.7 170.7 258.6 181.8 258.6C191.1 258.6 200.5 304.6 209.9 304.6C219.3 304.6 228.7 172.6 238.1 151C249.2 125.5 260.3 128 271.4 128C283.3 128 295.3 273.9 307.2 273.9C319.1 273.9 331.1 235.6 343 227.8C353.3 221.2 363.5 220.2 373.8 220.2C385.7 220.2 397.7 326.2 409.6 343C426.7 367.1 443.7 360.4 460.8 373.8C477.9 387.1 494.9 442.9 512 442.9V512H0Z" fill="url(#w)"/>
+    <path d="M224.2 148.7A48 48 0 1 1 319.8 148.7L305.8 289.4A34 34 0 0 1 238.2 289.4ZM224 400a48 48 0 1 0 96 0a48 48 0 1 0 -96 0Z" fill="#FFC83D" stroke="#2B2799" stroke-width="64" stroke-linejoin="round" paint-order="stroke"/>
+  </g>
+</svg>

@@ -1,0 +1,58 @@
+[package]
+name = "homework-widget"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "모바일 게임 숙제 위젯"
+
+[lib]
+name = "homework_widget"
+
+[[bin]]
+name = "HomeworkWidget"
+path = "src/main.rs"
+
+[dependencies]
+homework-core.workspace = true
+sha2.workspace = true
+# DirectWrite, 그림, 바로 가기는 COM이라 메서드를 감싼 windows를, 나머지 Win32는 가벼운 windows-sys를 쓴다.
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Imaging",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+] }
+# implement 매크로가 이 이름을 직접 찾는다.
+windows-core = "0.101"
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+[dev-dependencies]
+png = "0.18"
+
+[lints]
+workspace = true
