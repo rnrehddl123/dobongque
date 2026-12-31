@@ -177,6 +177,7 @@ mod tests {
             added_at: None,
             expires_at: (text == "ENDED").then_some(now),
             url: None,
+            source: None,
         };
         let with = |list: &[(&str, &[&str])]| {
             let mut templates = Templates::built_in().clone();

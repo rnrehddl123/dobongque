@@ -55,7 +55,7 @@ pub const TEMPLATE_EVENT: &[&str] = &[
     "note",
 ];
 
-/// 관리자가 적는 리딤코드
+/// 관리자가 적거나 직접 만든 목록에 있는 리딤코드
 pub const CODE: &[&str] = &["code", "rewards", "expires", "url", "verified"];
 
 type Result<T> = std::result::Result<T, Invalid>;
@@ -159,8 +159,15 @@ impl Fields {
             added_at: None,
             expires_at: self.day("expires", None)?.map(|day| day.plus_days(1)),
             url: self.nullable("url", None)?,
+            source: None,
         };
         code.check().map(|()| code)
+    }
+
+    /// `codes`에 든 리딤코드들. 꼭 있어야 한다.
+    pub fn codes(&self) -> Result<Vec<RedeemCode>> {
+        let Some(Json::Array(items)) = self.get("codes") else { return bad("codes") };
+        items.iter().map(|item| Self::new(item.clone(), CODE)?.code()).collect()
     }
 
     /// 적지 않은 값은 지금 것을, 처음이면 그 게임에서 알려진 것을 쓴다.

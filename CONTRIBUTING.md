@@ -26,9 +26,14 @@ node .\crates\server\tests\WebChecks.mjs .\target\debug\homework-server.exe "C:\
 | `crates/cli` | 명령줄 도구 `hw.exe` |
 | `crates/server` | 홈 서버 `homework-server`: 계정, 암호화, HTTP API |
 | `web` | 휴대폰 화면. 서버 실행 파일 안에 들어갑니다 |
+| `docs` | 문서와 README에 쓰는 그림. 앱과 트레이 아이콘은 `crates/widget/icon`에 따로 있습니다 |
+| `scripts` | 나눠 줄 실행 파일을 만들고 검사합니다 |
 
-- [동작 규칙과 구조](docs/DESIGN.md)
-- [HTTP API](docs/API.md)
+고치기 전에 볼 문서입니다.
+
+- [동작 규칙과 구조](docs/DESIGN.md): 초기화 계산, 화면을 다루는 규칙, 위젯의 짜임새, 동기화
+- [HTTP API](docs/API.md): 서버의 주소와 응답
+- [리딤코드와 일정 모으기](docs/SOURCES.md): 읽는 형식과 넣지 않은 것
 
 실행 파일과 데이터 폴더의 이름에 남은 `HomeworkWidget`, `homework`는 이 프로그램의 예전 이름입니다.
 
@@ -38,6 +43,7 @@ node .\crates\server\tests\WebChecks.mjs .\target\debug\homework-server.exe "C:\
 - **색과 조작 규칙**은 위젯과 웹이 같습니다. 한쪽을 바꾸면 다른 쪽도 맞춥니다.
 - **서버 주소**를 더하거나 고치면 `api.rs`, `guide.rs`, `docs/API.md`를 함께 고칩니다.
 - **실제 게임의 이름과 그림**은 저장소에 넣지 않습니다. 예시와 테스트에는 가상의 게임을 씁니다.
+- **자료를 모아 올 주소**도 넣지 않습니다. 저장소에는 공개된 형식을 읽는 방법만 두고, 주소는 서버의 `sources.json`에 적습니다. [넣지 않은 것과 까닭](docs/SOURCES.md#넣지-않은-것)
 
 ## 새 버전 내기
 

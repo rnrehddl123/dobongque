@@ -1035,6 +1035,7 @@ mod tests {
             added_at: None,
             expires_at: None,
             url: None,
+            source: None,
         }];
         hand.screen.state.templates = Arc::new(templates);
         hand.screen.redraw();

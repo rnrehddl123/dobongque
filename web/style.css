@@ -351,6 +351,7 @@ button.section[aria-expanded="false"] { margin-top: 4px; background: var(--quiet
 .code .link { padding: 14px 8px; font-weight: 600; text-decoration: none; }
 .code .copy { min-width: 58px; text-align: center; } /* 글자가 "썼어요"로 바뀌어도 줄이 다시 나뉘지 않게 한다 */
 .code .copy.did { padding: 10px 6px; background: var(--accent); color: var(--on-color); }
+.hint.sites { margin-top: 10px; font-size: 12px; overflow-wrap: anywhere; }
 .copy-box { position: fixed; opacity: 0; pointer-events: none; }
 .thirds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 /* 쓴 행동력을 빼는 버튼. 칸 수는 게임마다 다르다. */
@@ -538,6 +539,7 @@ main { overflow-x: clip; touch-action: pan-y pinch-zoom; }
 .order-row button:disabled { opacity: 0.35; cursor: default; }
 .item { padding: 14px 10px; text-align: left; border-radius: 10px; font-size: 16px; }
 .item:active { background: var(--field); }
+div.item:active { background: none; } /* 누를 수 없는 줄 */
 .item.dim { color: var(--sub); }
 .item.danger { color: var(--urgent); }
 /* 템플릿의 게임 한 줄 */
@@ -593,6 +595,13 @@ main { overflow-x: clip; touch-action: pan-y pinch-zoom; }
 .current { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border-radius: 12px; background: var(--quiet); overflow-wrap: anywhere; }
 .test .chip { padding: 10px 14px; font-size: 13.5px; }
 .test .chip:disabled { opacity: 0.5; }
+
+/* 리딤코드를 모으는 곳 하나 */
+.source { display: flex; flex-direction: column; gap: 3px; padding: 9px 6px; border-bottom: 1px solid var(--faint-line); }
+.source .head { display: flex; align-items: center; gap: 4px 8px; }
+.source .head .detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source .tag { flex: 0 0 auto; }
+.source p { margin: 0; overflow-wrap: anywhere; }
 
 /* 일정을 넣을 게임 고르기 */
 .games { display: flex; flex-wrap: wrap; gap: 12px; padding: 4px; }

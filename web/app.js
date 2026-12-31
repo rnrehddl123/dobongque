@@ -130,6 +130,22 @@ const SERVER_TEXTS = [
     "Couldn't find the chosen events in the game."],
   ["관리자가 적은 코드가 아닙니다. 입력값은 '{}'입니다.",
     "'{}' wasn't added by an admin."],
+  ["목록 대신 {} 응답을 받았습니다.",
+    "Got a {} response instead of the list."],
+  ["제때 답하지 않았습니다.",
+    "It didn't answer in time."],
+  ["주소를 인터넷에서 찾을 수 없습니다.",
+    "Its address couldn't be found on the internet."],
+  ["목록이 너무 큽니다.",
+    "The list is too large."],
+  ["연결할 수 없습니다. {}",
+    "Couldn't connect. {}"],
+  ["목록의 형식이 다릅니다.",
+    "The list isn't in the expected format."],
+  ["JSON 형식을 확인하세요.",
+    "Check the JSON format."],
+  ["잘못되었거나 중복된 항목입니다. '{}'. 쓸 수 있는 항목은 {}입니다.",
+    "'{}' is unknown or repeated. Allowed fields: {}."],
   ["요청 크기나 형식을 확인하세요.",
     "Check the size or format of the request."],
   ["같은 주소에서 요청해 주세요.",
@@ -2048,6 +2064,8 @@ function openCodes(gameId, used = null) {
     const codes = [...game.codes].sort((a, b) => used.has(key(game, a)) - used.has(key(game, b)));
     parts.push(...codes.map((code) => codeRow(game, code, line)));
   }
+  const sites = [...new Set(games.flatMap((game) => game.codes.flatMap((code) => code.source ?? [])))].sort().join(', ');
+  if (sites) parts.push(el('p', 'hint lead sites', tr(`코드 출처: ${sites}`, `Sources: ${sites}`)));
   const scroll = shows(tr('리딤코드', 'Redeem codes')) ? $('sheet').scrollTop : 0;
   openSheet(tr('리딤코드', 'Redeem codes'), ...parts, menuItem(tr('닫기', 'Close'), null, 'item dim'));
   $('sheet').scrollTop = scroll;
@@ -2767,7 +2785,30 @@ const openTemplateAdmin = () => openList(tr('템플릿 고치기', 'Edit templat
     'Changes show up for every account right away. To create a template, open one of your games and choose "Publish as template" in the ⋯ menu.')),
   ...list.map((template) => templateRow(template, tr(`숙제 ${offers(template).length}개`,
     `Tasks: ${offers(template).length}`), () => openTemplateEditor(template.id))),
-  el('hr'), menuItem(tr('닫기', 'Close'), null, 'item dim')]);
+  el('hr'), button('item', tr('리딤코드 수집 상태', 'Redeem code sources'), openCodeStatus), menuItem(tr('닫기', 'Close'), null, 'item dim')]);
+
+// 서버가 리딤코드를 모으는 곳마다 마지막으로 받은 때와 실패한 까닭. 어디서 모을지는 서버의 sources.json에 적는다.
+async function openCodeStatus() {
+  const status = await ask('/api/codes/status'), list = status && await loadTemplates();
+  if (!list) return;
+  const rows = status.sources.map(({ preset, site, count, checkedAt, succeededAt, error }) => {
+    const row = el('div', 'source'), head = el('div', 'head');
+    const [look, result] = error ? ['tag bad', tr('실패', 'Failed')]
+      : count === null ? ['tag', tr('확인 전', 'Not checked')] : ['tag good', tr(`${count}개`, `Codes: ${count}`)];
+    head.append(el('span', 'name', list.find(({ id }) => id === preset)?.name ?? preset), el('span', 'detail', site), el('span', look, result));
+    row.append(head);
+    if (error) row.append(el('p', 'detail', `${clockText(checkedAt)} · ${fromServer(error)}`));
+    if (succeededAt) row.append(el('p', 'detail', `${error ? tr('마지막 성공', 'Last success') : tr('받은 때', 'Received')} ${clockText(succeededAt)}`));
+    return row;
+  });
+  const lead = rows.length > 0 ? tr('서버가 한 시간마다 새로 받아요. 한 곳이 실패하면 전에 받은 코드를 그대로 써요.',
+    'The server refreshes these every hour. If a source fails, its previous codes are kept.')
+    : tr('모으는 곳이 없어요. 서버의 데이터 폴더에 sources.json을 두고 서버를 다시 켜면 적어 둔 곳에서 한 시간마다 모아요.',
+      "No sources yet. Put a sources.json in the server's data folder and restart the server to collect from the listed feeds every hour.");
+  openSheet(tr('리딤코드 수집 상태', 'Redeem code sources'), el('p', 'hint lead', lead), ...rows,
+    ...(rows.length > 0 ? [button('item', tr('다시 확인', 'Check again'), openCodeStatus)] : []),
+    button('item dim', tr('뒤로', 'Back'), openTemplateAdmin));
+}
 
 async function openTemplateEditor(id, shown = null) {
   const template = (await loadTemplates())?.find((item) => item.id === id);
@@ -2904,7 +2945,7 @@ function openTemplateEvent(template, event) {
   openSheet(event ? tr('템플릿 이벤트 수정', 'Edit template event') : tr(`${template.name} · 이벤트 추가`, `${template.name} · add event`), form);
 }
 
-// 공개 목록에 없는 리딤코드를 적는다. 자동으로 모은 것은 서버가 지우지 못하게 막는다.
+// 모으는 목록에 없는 리딤코드를 적는다. 모은 것은 서버가 지우지 못하게 막으므로 버튼 대신 가져온 곳을 보인다.
 async function openTemplateCodes(id) {
   const template = (await loadTemplates())?.find((item) => item.id === id), back = () => openTemplateEditor(id);
   if (!template) return;
@@ -2914,11 +2955,17 @@ async function openTemplateCodes(id) {
   const error = errorLine(), actions = el('div', 'actions');
   actions.append(button('secondary', tr('뒤로', 'Back'), back), el('button', 'primary', tr('추가', 'Add')));
   const rows = (template.codes ?? []).map((item) => {
+    const body = el('span', 'body', item.code), mark = el('span', 'detail', item.verified ? tr('확인됨', 'Verified') : tr('미확인', 'Unverified'));
+    if (item.source) {
+      const found = el('div', 'item template');
+      body.append(el('span', 'detail', item.source));
+      found.append(body, mark);
+      return found;
+    }
     const row = button('item template', undefined, () => openConfirm(tr(`'${item.code}' 코드를 지울까요?`,
       `Delete the code '${item.code}'?`), tr('모든 계정의 목록에서 사라져요.', "It disappears from every account's list."),
       [presetPath(id, 'codes', item.code), undefined, 'DELETE'], () => openTemplateCodes(id), () => openTemplateCodes(id)));
-    row.append(el('span', 'body', item.code), el('span', 'detail', item.verified ? tr('확인됨', 'Verified') : tr('미확인',
-      'Unverified')), el('span', 'chev', '×'));
+    row.append(body, mark, el('span', 'chev', '×'));
     return row;
   });
   form.append(el('p', 'hint', tr('공식 공지에서 확인한 코드만 적어 주세요. 추가하면 이 게임을 하는 모든 계정에 알려요.',

@@ -1,7 +1,9 @@
-//! 숙제를 밖으로 내보내는 길: 알림과 달력 구독. 쉬는 게임과 종료 시각도 여기서 함께 본다.
+//! 숙제를 밖으로 내보내는 길(알림과 달력 구독)과 밖에서 리딤코드를 모으는 길. 쉬는 게임과 종료 시각도 여기서 함께 본다.
 
 use crate::support::*;
 use serde_json::{Value, json};
+use std::fs;
+use std::time::{Duration, Instant};
 
 const NONE: Value = Value::Null;
 const HOOK: &str = "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz0123";
@@ -123,6 +125,53 @@ fn 달력_앱이_로그인_없이_읽는다() {
     let again = text(&me.post("/api/calendar")["url"]).to_owned();
     server.user(&["remove", "me"]);
     guest.fail("GET", again.strip_prefix("http://127.0.0.1").unwrap(), NONE, 401);
+}
+
+/// 검증은 밖으로 나가지 않으므로 이 PC의 닫힌 포트를 적는다. 목록을 읽는 것은 `collect.rs`의 시험이 본다.
+#[test]
+fn 적어_둔_곳에서만_리딤코드를_모은다() {
+    let (mut server, password) = Server::with_user();
+    let path = "/api/codes/status";
+    assert!(server.login("me", &password).fail("GET", path, NONE, 403).contains("관리자"));
+    server.user(&["admin", "me"]);
+    let me = server.login("me", &password);
+    assert_eq!(me.get(path), json!({ "sources": [] }), "적어 둔 곳이 없으면 모으지 않는다");
+
+    let file = server.data("sources.json");
+    let source =
+        |preset: &str| json!({ "preset": preset, "format": "rss", "url": "https://127.0.0.1:1/codes.xml?key=secret" });
+    server.stop();
+    fs::write(&file, json!({ "codes": [source("harbor"), source("none")] }).to_string()).unwrap();
+    server.start();
+    let limit = Instant::now() + Duration::from_secs(30);
+    let sources = loop {
+        let status = me.get(path);
+        let sources = status["sources"].as_array().unwrap();
+        if sources.iter().all(|source| !source["checkedAt"].is_null()) {
+            break sources.clone();
+        }
+        assert!(Instant::now() < limit, "{status}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(sources.len(), 2);
+    assert_eq!(keys(&sources[0]), "checkedAt count error preset site succeededAt");
+    assert_eq!([&sources[0]["preset"], &sources[0]["site"]], ["harbor", "127.0.0.1"]);
+    assert_eq!([&sources[0]["count"], &sources[0]["succeededAt"]], [&NONE, &NONE]);
+    assert!(text(&sources[0]["error"]).contains("연결할 수 없습니다"), "{sources:?}");
+    assert!(text(&sources[1]["error"]).contains("'none'"), "없는 템플릿이면 받지 않고 알린다");
+    let log = server.log();
+    assert!(log.contains("harbor의 리딤코드를 모으지 못했습니다") && !log.contains("secret"), "{log}");
+
+    // 잘못 적은 것을 조용히 넘기면 왜 모이지 않는지 알 수 없으므로 켜지지 않는다.
+    server.stop();
+    for wrong in ["{", r#"{"codes":[{"preset":"harbor","format":"rss","url":"http://example.com/codes.xml"}]}"#] {
+        fs::write(&file, wrong).unwrap();
+        let (ok, message) = server.run(&[]);
+        assert!(!ok && message.contains("sources.json"), "{message}");
+    }
+    fs::remove_file(file).unwrap();
+    server.start();
+    assert_eq!(me.get(path), json!({ "sources": [] }));
 }
 
 /// 이전 버전이 저장한 것처럼, 게임 시각 09:00에 당일 08:00에 끝나는 일정을 동기화로 넣는다.

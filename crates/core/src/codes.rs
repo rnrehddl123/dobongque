@@ -1,14 +1,15 @@
 //! 게임에 넣으면 보상을 주는 리딤코드.
 //!
-//! 목록은 서버의 관리자가 적으면 템플릿에 붙어 가고, 썼는지는 계정의 게임(`Game::used_codes`)에 적어 모든 기기가 함께 쓴다.
+//! 목록은 서버가 모으거나 관리자가 적은 것이 템플릿에 붙어 가고, 썼는지는 계정의 게임(`Game::used_codes`)에 적어 모든
+//! 기기가 함께 쓴다.
 
 use crate::model::Game;
 use crate::time::DateTime;
 use crate::{Invalid, invalid};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
-const MAX_CODES: usize = 100;
+pub const MAX_CODES: usize = 100;
 const MAX_CODE: usize = 64;
 const MAX_REWARDS: usize = 300;
 /// 다 쓴 코드는 목록에서 사라지므로 오래된 기록은 버려도 된다.
@@ -31,6 +32,15 @@ pub struct RedeemCode {
     /// 코드를 넣는 웹 페이지. 게임 안에서만 넣으면 비어 있다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// 서버가 모아 온 사이트의 이름(example.com). 관리자가 적은 것에는 없다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// 코드를 모아 온 사이트들. 목록 아래에 출처로 적는다. 관리자가 적은 것뿐이면 비어 있다.
+pub fn sources<'a>(codes: impl IntoIterator<Item = &'a RedeemCode>) -> String {
+    let sites: BTreeSet<_> = codes.into_iter().filter_map(|code| code.source.as_deref()).collect();
+    sites.into_iter().collect::<Vec<_>>().join(", ")
 }
 
 impl RedeemCode {
@@ -158,6 +168,7 @@ mod tests {
             added_at: None,
             expires_at: None,
             url: None,
+            source: None,
         }
     }
 
@@ -188,6 +199,20 @@ mod tests {
         let plain = RedeemCode { url: Some("http://a.b/c".into()), ..code("A") };
         assert_eq!(redeem_url(Some("puzzle"), &plain), None);
         assert!(redeem_url(Some("harbor"), &plain).unwrap().starts_with("https://example.com"));
+    }
+
+    #[test]
+    fn 출처를_한_번씩만_적는다() {
+        let from = |site: &str| RedeemCode { source: Some(site.into()), ..code("A") };
+        assert_eq!(
+            sources(&[from("b.example"), code("B"), from("a.example"), from("b.example")]),
+            "a.example, b.example"
+        );
+        assert_eq!(sources(&[code("B")]), "");
+        // 출처를 모르던 때 저장한 것도 읽고, 없으면 적지 않는다.
+        let old = r#"{"code":"A","rewards":"젬 ×60","verified":false}"#;
+        assert_eq!(serde_json::from_str::<RedeemCode>(old).unwrap(), code("A"));
+        assert_eq!(serde_json::to_string(&code("A")).unwrap(), old);
     }
 
     #[test]

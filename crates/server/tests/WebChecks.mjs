@@ -667,6 +667,49 @@ try {
   await wait('!document.querySelector("dialog").open');
   assert.equal((await fetch(feed)).status, 401);
 
+  // 리딤코드를 모으는 곳: 적어 둔 곳이 없으면 어디에 적는지 알린다. 있을 때의 모습은 밖에서 읽지 않도록 서버의 답을 흉내 내서 본다.
+  const openSites = preset => {
+    const [last, before] = ['2026-12-24T09:00:00+09:00', '2026-12-23T21:00:00+09:00'];
+    const sources = [
+      { preset, site: 'codes.example.com', count: 3, checkedAt: last, succeededAt: last, error: null },
+      { preset: 'second', site: 'a-very-long-name-for-a-list.example.org', count: 1, checkedAt: last, succeededAt: before, error: '목록 대신 503 응답을 받았습니다.' },
+      { preset: 'third', site: 'example.net', count: null, checkedAt: null, succeededAt: null, error: null }];
+    return run('window.realAsk = window.ask; window.ask = async () => (' + JSON.stringify({ sources }) + ');'
+      + 'openCodeStatus().then(() => { window.ask = window.realAsk; return true; })');
+  };
+  await click('#menuButton');
+  for (const title of ['게임 추가', '템플릿 고치기', '리딤코드 수집 상태']) {
+    await press(title);
+    await wait('document.querySelector("dialog").open && document.querySelector("#sheetTitle").textContent === ' + JSON.stringify(title));
+  }
+  assert(await run('document.querySelector("dialog .hint").textContent.includes("sources.json") && !document.querySelector("dialog .source")'));
+  await fits();
+  await shot('code-status-none');
+  await openSites('harbor');
+  assert.deepEqual(await run('[...document.querySelectorAll("dialog .source")].map(row => row.innerText.split(/\\s*\\n\\s*/))'), [
+    ['달빛 항구', 'codes.example.com', '3개', '받은 때 12월 24일 09:00'],
+    ['second', 'a-very-long-name-for-a-list.example.org', '실패', '12월 24일 09:00 · 목록 대신 503 응답을 받았습니다.', '마지막 성공 12월 23일 21:00'],
+    ['third', 'example.net', '확인 전']]);
+  for (const width of [320, 390]) {
+    await size(width);
+    await fits();
+    await shot('code-status-' + width);
+  }
+  // 모은 코드에는 가져온 곳을 적고, 관리자의 목록에서도 지우는 버튼을 두지 않는다.
+  await run('loadTemplates().then(list => { list.find(t => t.id === "harbor").codes.push({ code: "FOUND2026", rewards: "", verified: false, source: "codes.example.com" }); })'
+    + '.then(() => openTemplateCodes("harbor")).then(() => true)');
+  assert.deepEqual(await run('[...document.querySelectorAll("dialog .item.template")].map(row => [row.tagName, ...row.innerText.split(/\\s*\\n\\s*/)])'),
+    [['BUTTON', 'WEBTEST2026', '확인됨', '×'], ['DIV', 'FOUND2026', 'codes.example.com', '미확인']]);
+  await fits();
+  await shot('code-list');
+  await run('templatesVersion = null; void 0');
+  const credit = 'state.games.find(g => g.codes.length > 0).codes[0]';
+  assert.equal(await run('openCodes(null), document.querySelector("dialog .sites")'), null);
+  assert.equal(await run(credit + '.source = "codes.example.com", openCodes(null), document.querySelector("dialog .sites").textContent'), '코드 출처: codes.example.com');
+  await fits();
+  await shot('code-credit');
+  await click('dialog .dismiss');
+
   // 개별 시각이 게임 기본과 다른 일일 숙제에만 남은 시간을 적고 재촉한다. 카드 위쪽에는 가장 가까운 초기화를 적는다.
   const clockNow = Date.parse((await api('/state')).now) + 9 * 3600000;
   const at = minutes => new Date(clockNow + minutes * 60000).toISOString().slice(11, 16);
@@ -859,6 +902,11 @@ try {
       }
       await run('closeSheet()');
     }
+    await openSites('first');
+    await clean('sheet-code-status');
+    await run(credit + '.source = "codes.example.com", openCodes(null)');
+    await clean('sheet-code-credit');
+    await run('closeSheet()');
     // 한 일을 알리는 말과 되돌리기
     for (const [name, act] of [['complete', 'changeGame(state.games[0], "complete", count => tr("", "Completed important tasks: " + count))'],
       ['mute', 'toggleMute(state.games[1])'], ['ended', 'removeEnded(state.games[0])'], ['pause', 'pauseGame(state.games[1])']]) {

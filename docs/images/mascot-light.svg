@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="ql-title ql-desc">
+<title id="ql-title">도봉퀘 마스코트</title>
+<desc id="ql-desc">도봉산이 남색 외투와 주황색 목도리를 두르고, 연필을 칼처럼 들고 숙제 두루마리를 쥔 채 웃고 있습니다. 머리 위에는 퀘스트 느낌표가 떠 있습니다.</desc>
+<defs>
+<linearGradient id="ql-sky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#B9CFFF"/><stop offset="1" stop-color="#ECF1FF"/></linearGradient>
+<linearGradient id="ql-far" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#B7CAFD"/><stop offset="1" stop-color="#E0E8FF"/></linearGradient>
+<linearGradient id="ql-climb" x1=".55" y1="0" x2=".45" y2="1"><stop stop-color="#86A2FA"/><stop offset="1" stop-color="#BFCEFE"/></linearGradient>
+<linearGradient id="ql-near" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#5673EE"/><stop offset="1" stop-color="#7B95F7"/></linearGradient>
+<radialGradient id="ql-glow"><stop stop-color="#FFC75A" stop-opacity=".55"/><stop offset="1" stop-color="#FFC75A" stop-opacity="0"/></radialGradient>
+<clipPath id="ql-tile"><rect width="256" height="256" rx="56"/></clipPath>
+<linearGradient id="ql-skin" gradientUnits="userSpaceOnUse" x1="-12" y1="-117" x2="12" y2="-24"><stop stop-color="#F6F8FE"/><stop offset=".3" stop-color="#F1F4FF"/><stop offset=".65" stop-color="#E1E9FF"/><stop offset="1" stop-color="#CBD8FF"/></linearGradient>
+<linearGradient id="ql-coat" gradientUnits="userSpaceOnUse" x1="0" y1="-30" x2="0" y2="32"><stop stop-color="#5A6FF0"/><stop offset="1" stop-color="#3431AC"/></linearGradient>
+<linearGradient id="ql-scarf" gradientUnits="userSpaceOnUse" x1="0" y1="-44" x2="0" y2="-8"><stop stop-color="#FF9A5C"/><stop offset="1" stop-color="#F2643A"/></linearGradient>
+<linearGradient id="ql-gold" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFE08A"/><stop offset="1" stop-color="#FFB92E"/></linearGradient>
+<linearGradient id="ql-paper" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFBF0"/><stop offset="1" stop-color="#FFEFCB"/></linearGradient>
+<linearGradient id="ql-roll" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFE3A6"/><stop offset="1" stop-color="#EFBE6A"/></linearGradient>
+<linearGradient id="ql-hand" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#F6F8FE"/><stop offset="1" stop-color="#CBD8FF"/></linearGradient>
+<filter id="ql-soft" filterUnits="userSpaceOnUse" x="-110" y="-150" width="220" height="200"><feGaussianBlur stdDeviation="6"/></filter>
+<filter id="ql-shade" filterUnits="userSpaceOnUse" x="10" y="-40" width="90" height="100"><feGaussianBlur stdDeviation="2.5"/></filter>
+<clipPath id="ql-body"><path d="M-82 14C-82-8-75-26-63-46C-49-69-35-89-21-101C-8-112 12-112 25-101C38-89 52-69 65-46C76-26 82-8 82 14C82 25 76 31 66 31H-66C-76 31-82 25-82 14Z"/></clipPath>
+</defs>
+<g clip-path="url(#ql-tile)">
+<rect width="256" height="256" fill="url(#ql-sky)"/>
+<circle cx="204" cy="66" r="92" fill="url(#ql-glow)"/>
+<circle cx="204" cy="66" r="18" fill="#FFC75A"/>
+<path d="M-10 153.8C4.7 153.8 19.4 167 34.2 167C52.6 167 71 140.6 89.4 140.6C107.8 140.6 126.2 156 144.6 156C163 156 181.4 134 199.8 134C221.8 134 243.9 158.2 266 158.2V260H-10Z" fill="url(#ql-far)"/>
+<path d="M-10 158C-3.6 158 2.9 143.2 9.3 137C16.7 130 24 113.9 31.4 108.5C36 105.1 40.6 104 45.2 104C51.6 104 58.1 131.4 64.5 137C74.6 145.8 84.8 154.9 94.9 158C110.5 162.9 126.2 167 141.8 167C157.4 167 173.1 166.2 188.7 158C196.1 154.2 203.4 128.8 210.8 122C217.2 116 223.7 110 230.1 110C235.6 110 241.2 122.5 246.7 128C253.1 134.5 259.6 155 266 155V260H-10Z" fill="url(#ql-climb)"/>
+<path d="M-10 214C24 208 70 204 128 204C186 204 232 208 266 214V260H-10Z" fill="url(#ql-near)"/>
+<ellipse cx="129" cy="228" rx="78" ry="6" fill="#2A2F9A" opacity=".35"/>
+</g>
+<g transform="translate(127 188)">
+<path d="M58-36C74-52 90-45 107-63C113-53 113-42 106-34C95-22 78-31 64-23Z" fill="#D94E2C"/>
+<path d="M58-34C77-38 87-24 106-30C105-18 98-10 88-9C77-8 71-18 58-21Z" fill="url(#ql-scarf)"/>
+<g fill="#6B3F2E"><rect x="-50" y="22" width="38" height="19" rx="7"/><rect x="14" y="22" width="38" height="19" rx="7"/></g><g fill="#A56A48"><rect x="-50" y="20" width="38" height="17" rx="7"/><rect x="14" y="20" width="38" height="17" rx="7"/></g>
+<g fill="none" stroke-linecap="round"><path d="M-58-6L-84-36" stroke="#434FD0" stroke-width="20"/><path d="M62-8C82-11 98-6 100 6" stroke="url(#ql-coat)" stroke-width="21"/></g>
+<g clip-path="url(#ql-body)">
+<path d="M-82 14C-82-8-75-26-63-46C-49-69-35-89-21-101C-8-112 12-112 25-101C38-89 52-69 65-46C76-26 82-8 82 14C82 25 76 31 66 31H-66C-76 31-82 25-82 14Z" fill="url(#ql-skin)"/>
+<g filter="url(#ql-soft)" fill="none" stroke-width="13" stroke-linecap="round">
+<path d="M27-99C40-87 53-68 66-46C77-26 83-8 83 14" stroke="#8398E4" opacity=".62"/>
+<path d="M-80-6C-76-24-64-46-60-52C-47-72-34-90-20-101C-13-107-6-109 0-109" stroke="#FFFFFF" stroke-width="9" opacity=".9"/>
+</g>
+<path d="M-88-36C-46-20 46-20 88-36V40H-88Z" fill="url(#ql-coat)"/>
+<path d="M-88 25H88" stroke="#8FA6FF" stroke-width="4"/>
+<path d="M2-12V34" stroke="#2A2890" stroke-width="2.6"/>
+<path d="M65-34C72-18 73 2 69 40H92V-42Z" fill="#1F1D70" opacity=".3" filter="url(#ql-soft)"/>
+<path d="M-90-28C-46-9 46-9 90-28" fill="none" stroke="#1F1D70" stroke-width="6" opacity=".28"/>
+<path d="M-90-47C-46-28 46-28 90-47V-30C46-12-46-12-90-30Z" fill="url(#ql-scarf)"/>
+<path d="M-62-28C-42-20-28-18-17-17M21-17C36-18 48-21 60-26" fill="none" stroke="#CF4526" stroke-width="2.4" stroke-linecap="round" opacity=".55"/>
+</g>
+<path d="M-66.6-40L-63-46C-49-69-35-89-21-101C-8-112 12-112 25-101C38-89 52-69 65-46L68.3-40" fill="none" stroke="#5E74D6" stroke-width="1.4" opacity=".4"/>
+<circle cx="2" cy="-19" r="13" fill="#2F2BA8"/><circle cx="2" cy="-19" r="10.4" fill="url(#ql-gold)"/>
+<path d="M-3-18.8L.6-15L7.4-23" fill="none" stroke="#8A4B00" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<g fill="#1F2560"><ellipse cx="-17" cy="-59" rx="5.8" ry="7"/><ellipse cx="23" cy="-59" rx="5.8" ry="7"/></g>
+<g fill="#FFF"><circle cx="-15" cy="-62" r="2.3"/><circle cx="25" cy="-62" r="2.3"/><circle cx="-19" cy="-56" r="1.1"/><circle cx="21" cy="-56" r="1.1"/></g>
+<g fill="#FF8F85" opacity=".6"><ellipse cx="-31" cy="-49" rx="7" ry="4.3"/><ellipse cx="37" cy="-49" rx="7" ry="4.3"/></g>
+<path d="M-4-55.5C0-54 6-54 10-55.5C10-42-4-42-4-55.5Z" fill="#1F2560" stroke="#1F2560" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M-1.3-48.5C1-51 5-51 7.3-48.5C5.5-44.7.5-44.7-1.3-48.5Z" fill="#FF8F85"/>
+<g transform="translate(-94 -46) rotate(-9)">
+<path d="M-8-56L0-77L8-56Z" fill="#FBE0B0"/><path d="M-3.2-68.6L0-77L3.2-68.6C1.5-67.6-1.5-67.6-3.2-68.6Z" fill="#1F2560"/>
+<rect x="-8" y="-57" width="16" height="68" fill="#FFC53D"/><rect x="-8" y="-57" width="5" height="68" fill="#FFE08A"/><rect x="3" y="-57" width="5" height="68" fill="#F0A021"/>
+<rect x="-8.5" y="10" width="17" height="6" fill="#C9D3F5"/><path d="M-8 16H8V21C8 26 4 28 0 28C-4 28-8 26-8 21Z" fill="#FF8F85"/>
+</g>
+<circle cx="-93" cy="-46" r="13" fill="url(#ql-hand)"/>
+<path d="M-100-50.5C-96-52-92-52-88-50.5M-101-44.5C-97-46-92-46-88-44.5" fill="none" stroke="#9FB1EE" stroke-width="1.8" stroke-linecap="round"/>
+<g clip-path="url(#ql-body)"><path d="M36-22L86-16L78 45L27 38Z" fill="#1F1D70" opacity=".34" filter="url(#ql-shade)"/></g>
+<g transform="translate(62 4) rotate(7)">
+<rect x="-24" y="-30" width="48" height="60" fill="url(#ql-paper)"/><path d="M-24-25.5H24V-22H-24Z" fill="#E8C487" opacity=".6"/>
+<rect x="-29" y="-36" width="58" height="11" rx="5.5" fill="url(#ql-roll)"/><rect x="-29" y="25" width="58" height="11" rx="5.5" fill="url(#ql-roll)"/>
+<g fill="#35B57E"><rect x="-18" y="-18.5" width="11" height="11" rx="3"/><rect x="-18" y="-3.5" width="11" height="11" rx="3"/></g>
+<g fill="none" stroke="#FFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-15.5-13L-13.3-10.7L-9.6-15.5"/><path d="M-15.5 2L-13.3 4.3L-9.6-.5"/></g>
+<rect x="-17" y="12.5" width="9" height="9" rx="2.6" fill="#FFF" stroke="#8E9BD8" stroke-width="2"/>
+<g fill="#D8BE92"><rect x="-2" y="-15" width="20" height="4" rx="2"/><rect x="-2" y="0" width="15" height="4" rx="2"/><rect x="-2" y="15" width="18" height="4" rx="2"/></g>
+</g>
+<circle cx="93" cy="10" r="12" fill="url(#ql-hand)"/>
+<path d="M84 7C87 5.5 91 5.5 94 7M84 13C87 11.5 91 11.5 94 13" fill="none" stroke="#9FB1EE" stroke-width="1.8" stroke-linecap="round"/>
+<g transform="translate(2 -146) scale(.215) translate(-267 -348)">
+<path d="M220.5 282A48 48 0 1 1 313.5 282L290.2 372A24 24 0 0 1 243.8 372ZM231 439a36 36 0 1 0 72 0a36 36 0 1 0 -72 0Z" fill="url(#ql-gold)" stroke="#2F2BA8" stroke-width="30" stroke-linejoin="round" paint-order="stroke"/>
+<path d="M243 274A25 25 0 0 1 256 250" fill="none" stroke="#FFF" stroke-width="13" stroke-linecap="round" opacity=".85"/>
+</g>
+<path d="M-22-158L-32-164M-21-143H-32M26-158L36-164M25-143H36" stroke="#FF9F1C" stroke-width="4" stroke-linecap="round"/>
+</g>
+<rect x=".5" y=".5" width="255" height="255" rx="55.5" fill="none" stroke="#13182B" stroke-opacity=".12"/>
+</svg>

@@ -1,6 +1,7 @@
 //! HTTP 요청을 나누어 처리한다.
 
 use crate::accounts::{Account, Accounts};
+use crate::collect::Collector;
 use crate::feeds::Feeds;
 use crate::fields::{self, Fields};
 use crate::files::Files;
@@ -159,6 +160,7 @@ pub struct App {
     homes: Arc<Homes>,
     files: Files,
     shelf: Arc<Shelf>,
+    collector: Arc<Collector>,
     options: Options,
     feeds: Arc<Feeds>,
     notifier: Arc<Notifier>,
@@ -206,6 +208,7 @@ impl App {
         let notifier = Notifier::new(vault.clone(), accounts.clone(), homes.clone(), shelf.clone(), options.notify);
         Ok(Self {
             sessions: Arc::new(Sessions::open(vault.clone(), accounts.clone())?),
+            collector: Arc::new(Collector::open(&vault, shelf.clone())?),
             feeds: Arc::new(Feeds::open(vault, accounts.clone())?),
             notifier: Arc::new(notifier),
             accounts,
@@ -219,9 +222,9 @@ impl App {
         })
     }
 
-    /// 알림을 보내는 스레드를 시작한다. 꺼 두었으면 None.
-    pub fn start_worker(&self) -> Option<Worker> {
-        self.notifier.clone().start()
+    /// 리딤코드를 모으는 스레드와 알림을 보내는 스레드를 시작한다. 모을 곳이 없거나 꺼 둔 것은 빠진다.
+    pub fn start_workers(&self) -> Vec<Worker> {
+        [self.collector.clone().start(), self.notifier.clone().start()].into_iter().flatten().collect()
     }
 
     /// 꺼지기 시작했다고 알린다. 바뀌기를 기다리던 요청은 곧바로 답한다.
@@ -508,6 +511,12 @@ impl App {
                 edit.admin()?;
                 let (id, key) = (id.to_string(), key.to_string());
                 edit.template(move |all, _| all.remove_event(&id, &key).cloned()).await
+            }
+            // 리딤코드를 모으는 곳마다 마지막으로 읽은 결과
+            (&Method::GET, ["codes", "status"]) => {
+                edit.admin()?;
+                let answer = serde_json::json!({ "sources": self.collector.status() });
+                Ok(json(StatusCode::OK, to_wire(&answer), gzip))
             }
             // 리딤코드를 적는다. 모든 계정에 알린다.
             (&Method::POST, ["presets", id, "codes"]) => {

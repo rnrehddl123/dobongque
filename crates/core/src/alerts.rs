@@ -163,6 +163,7 @@ mod tests {
             added_at: None,
             expires_at: None,
             url: None,
+            source: None,
         };
         templates.games.iter_mut().find(|preset| preset.id == "harbor").unwrap().codes = vec![code];
         let lines = |game: &Game| {

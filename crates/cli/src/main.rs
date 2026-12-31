@@ -5,6 +5,7 @@ mod arguments;
 mod help;
 
 use arguments::Arguments;
+use homework_core::candidates::{self, Owner};
 use homework_core::json::{Json, to_ascii_wire, to_wire};
 use homework_core::ops::{GameOptions, TaskOptions, WidgetSettings};
 use homework_core::stamina::{self, Stamina, StaminaKind};
@@ -180,6 +181,18 @@ fn execute(
                 ops.events(now, game.as_deref(), None)?.into_iter().filter(|e| e.is_skipped(undone)).collect();
             let events = calendar.matches("BEGIN:VEVENT").count();
             (text(json!({ "file": path, "events": events, "skipped": skipped })), false)
+        }
+        "events-read" => {
+            let path = a.require("--ics")?;
+            let owner = match (a.take("--game"), a.take("--preset")) {
+                (Some(id), None) => Owner::Game(ops.game(&id)?.id.clone()),
+                (None, Some(id)) => Owner::Preset(Templates::load(store.path()).find(&id)?.id.clone()),
+                _ => return Err("'--game'과 '--preset' 중 하나만 지정하세요.".into()),
+            };
+            let wanted = a.take("--category").unwrap_or_default();
+            let wanted: Vec<_> = wanted.split(',').map(str::trim).filter(|name| !name.is_empty()).collect();
+            let bytes = std::fs::read(path).map_err(|e| Invalid(format!("달력 파일을 읽을 수 없습니다. {e}")))?;
+            (text(candidates::read(&decode(&bytes)?, &owner, &wanted, now)?), false)
         }
         "event-put" => {
             let game = match (a.take("--game"), a.take("--preset")) {

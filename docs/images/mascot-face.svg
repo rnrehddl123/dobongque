@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="qf-title">
+<title id="qf-title">도봉퀘 마스코트의 얼굴</title>
+<defs>
+<linearGradient id="qf-back" gradientUnits="userSpaceOnUse" x1="48" y1="0" x2="464" y2="512"><stop stop-color="#6C9DFF"/><stop offset=".55" stop-color="#4557E6"/><stop offset="1" stop-color="#33279F"/></linearGradient>
+<linearGradient id="qf-skin" gradientUnits="userSpaceOnUse" x1="-12" y1="-117" x2="12" y2="-24"><stop stop-color="#FFF"/><stop offset=".4" stop-color="#F3F6FF"/><stop offset="1" stop-color="#CDD9FF"/></linearGradient>
+<linearGradient id="qf-coat" gradientUnits="userSpaceOnUse" x1="0" y1="-30" x2="0" y2="14"><stop stop-color="#4A5BE2"/><stop offset="1" stop-color="#2F2BA8"/></linearGradient>
+<linearGradient id="qf-scarf" gradientUnits="userSpaceOnUse" x1="0" y1="-44" x2="0" y2="-8"><stop stop-color="#FF9A5C"/><stop offset="1" stop-color="#F2643A"/></linearGradient>
+<linearGradient id="qf-gold" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFE08A"/><stop offset="1" stop-color="#FFB92E"/></linearGradient>
+<radialGradient id="qf-glow"><stop stop-color="#FFF1B8" stop-opacity=".7"/><stop offset="1" stop-color="#FFF1B8" stop-opacity="0"/></radialGradient>
+<filter id="qf-soft" filterUnits="userSpaceOnUse" x="-110" y="-150" width="220" height="210"><feGaussianBlur stdDeviation="6"/></filter>
+<clipPath id="qf-body"><path d="M-82 14C-82-8-75-26-63-46C-49-69-35-89-21-101C-8-112 12-112 25-101C38-89 52-69 65-46C76-26 82-8 82 14V44H-82Z"/></clipPath>
+<clipPath id="qf-tile"><rect width="512" height="512" rx="116"/></clipPath>
+</defs>
+<g clip-path="url(#qf-tile)">
+<rect width="512" height="512" fill="url(#qf-back)"/>
+<circle cx="420" cy="126" r="170" fill="url(#qf-glow)"/>
+<g transform="translate(238.8 490.4) scale(3.6)">
+<g clip-path="url(#qf-body)">
+<path d="M-82 14C-82-8-75-26-63-46C-49-69-35-89-21-101C-8-112 12-112 25-101C38-89 52-69 65-46C76-26 82-8 82 14V44H-82Z" fill="url(#qf-skin)"/>
+<path d="M27-99C40-87 53-68 66-46C77-26 83-8 83 14" stroke="#8398E4" opacity=".6" fill="none" stroke-width="13" filter="url(#qf-soft)"/>
+<path d="M-88-36C-46-20 46-20 88-36V44H-88Z" fill="url(#qf-coat)"/>
+<path d="M-90-28C-46-9 46-9 90-28" fill="none" stroke="#1F1D70" stroke-width="6" opacity=".28"/>
+<path d="M-90-47C-46-28 46-28 90-47V-30C46-12-46-12-90-30Z" fill="url(#qf-scarf)"/>
+</g>
+<circle cx="2" cy="-18" r="15" fill="#2F2BA8"/><circle cx="2" cy="-18" r="11.8" fill="url(#qf-gold)"/>
+<path d="M-3.4-17.8L.6-13.6L8-22.4" fill="none" stroke="#8A4B00" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(3 -54) scale(1.18) translate(-3 54)">
+<g fill="#1F2560"><ellipse cx="-17" cy="-59" rx="5.8" ry="7"/><ellipse cx="23" cy="-59" rx="5.8" ry="7"/></g>
+<g fill="#FFF"><circle cx="-15" cy="-62" r="2.3"/><circle cx="25" cy="-62" r="2.3"/><circle cx="-19" cy="-56" r="1.1"/><circle cx="21" cy="-56" r="1.1"/></g>
+<g fill="#FF8F85" opacity=".65"><ellipse cx="-30" cy="-49" rx="6.5" ry="4.2"/><ellipse cx="36" cy="-49" rx="6.5" ry="4.2"/></g>
+<path d="M-4-55.5C0-54 6-54 10-55.5C10-42-4-42-4-55.5Z" fill="#1F2560" stroke="#1F2560" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M-1.3-48.5C1-51 5-51 7.3-48.5C5.5-44.7.5-44.7-1.3-48.5Z" fill="#FF8F85"/>
+</g>
+</g>
+<g transform="translate(426 124) rotate(12) scale(.76) translate(-267 -348)">
+<path d="M220.5 282A48 48 0 1 1 313.5 282L290.2 372A24 24 0 0 1 243.8 372ZM231 439a36 36 0 1 0 72 0a36 36 0 1 0 -72 0Z" fill="url(#qf-gold)" stroke="#2F2BA8" stroke-width="32" stroke-linejoin="round" paint-order="stroke"/>
+<path d="M243 274A25 25 0 0 1 256 250" fill="none" stroke="#FFF" stroke-width="13" stroke-linecap="round" opacity=".85"/>
+</g>
+</g>
+</svg>

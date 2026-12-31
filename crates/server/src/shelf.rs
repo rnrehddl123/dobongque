@@ -1,7 +1,7 @@
 //! 모든 계정이 함께 쓰는 템플릿과 리딤코드의 저장과 공개. 관리자가 처음 고칠 때까지는 파일 없이 처음부터 들어 있는 것을 쓴다.
 
 use crate::api::ApiError;
-use crate::codes::Codes;
+use crate::codes::{Codes, keep_dates};
 use crate::vault::{Vault, keyed_hash};
 use crate::{Broken, lock};
 use homework_core::codes::RedeemCode;
@@ -126,6 +126,28 @@ impl Shelf {
         Ok(self.current().find(id)?.clone())
     }
 
+    /// 그 템플릿의 모은 코드를 새로 모은 것으로 바꾼다. 그대로면 아무것도 하지 않는다.
+    pub fn put_found(&self, id: &str, found: Vec<RedeemCode>) -> Result<(), Broken> {
+        // 잘못된 코드를 저장하면 다음에 서버가 시작하지 못한다.
+        homework_core::codes::check(&found).map_err(|e| Broken(e.0))?;
+        let mut codes = lock(&self.writer);
+        let mut next = codes.clone();
+        let old = next.found.remove(id).unwrap_or_default();
+        let found = keep_dates(&old, found, DateTime::now_in_korea());
+        if !found.is_empty() {
+            next.found.insert(id.into(), found);
+        }
+        self.replace(&mut codes, next, &self.current())
+    }
+
+    /// 모은 코드를 `keep`인 템플릿의 것만 남긴다. 관리자가 적은 것은 그대로 둔다.
+    pub fn keep_found(&self, keep: impl Fn(&str) -> bool) -> Result<(), Broken> {
+        let mut codes = lock(&self.writer);
+        let mut next = codes.clone();
+        next.found.retain(|id, _| keep(id));
+        self.replace(&mut codes, next, &self.current())
+    }
+
     fn replace(&self, codes: &mut Codes, next: Codes, current: &Templates) -> Result<(), Broken> {
         if *codes != next {
             self.vault.save(CODES, &next)?;
@@ -142,8 +164,8 @@ mod tests {
     use homework_core::ids::new_id;
 
     fn code(text: &str) -> RedeemCode {
-        let (rewards, url) = (String::new(), None);
-        RedeemCode { code: text.into(), rewards, verified: false, added_at: None, expires_at: None, url }
+        let (rewards, url, source) = (String::new(), None, None);
+        RedeemCode { code: text.into(), rewards, verified: false, added_at: None, expires_at: None, url, source }
     }
 
     #[test]
@@ -188,6 +210,46 @@ mod tests {
         assert!(saved[0].id == "harbor" && saved[0].codes.is_empty());
         let again = Shelf::open(vault).unwrap();
         assert!(again.current() == shelf.current());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn 모은_코드를_바꿔_넣고_적은_코드는_남긴다() {
+        let folder = std::env::temp_dir().join(format!("homework-found-{}", new_id()));
+        let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
+        let shelf = Shelf::open(vault.clone()).unwrap();
+        let mut watch = shelf.watch();
+        let names = |shelf: &Shelf| -> Vec<String> {
+            shelf.current().find("harbor").unwrap().codes.iter().map(|code| code.code.clone()).collect()
+        };
+        shelf.put_found("harbor", vec![]).unwrap();
+        shelf.keep_found(|_| false).unwrap();
+        assert!(!watch.has_changed().unwrap() && !vault.path(CODES).exists(), "그대로면 알리지 않는다");
+
+        shelf.put_found("harbor", vec![code("A"), code("B")]).unwrap();
+        assert!(watch.has_changed().unwrap());
+        watch.borrow_and_update();
+        shelf.put_found("harbor", vec![code("A"), code("B")]).unwrap();
+        assert!(!watch.has_changed().unwrap(), "처음 본 때를 이어 쓰므로 그대로다");
+        shelf
+            .edit_codes(None, "harbor", |list, _| {
+                list.push(code("C"));
+                Ok(())
+            })
+            .unwrap();
+        shelf.put_found("harbor", vec![code("B")]).unwrap();
+        assert_eq!(names(&shelf), ["C", "B"], "사라진 코드는 빼고 적은 것은 남긴다");
+        let saved = std::fs::read(vault.path(CODES)).unwrap();
+        for bad in [vec![code("띄어 쓴 코드")], vec![code("D"), code("D")]] {
+            assert!(shelf.put_found("harbor", bad).is_err());
+        }
+        assert!(std::fs::read(vault.path(CODES)).unwrap() == saved && names(&shelf) == ["C", "B"]);
+
+        shelf.keep_found(|id| id == "harbor").unwrap();
+        assert_eq!(names(&Shelf::open(vault.clone()).unwrap()), ["C", "B"]);
+        shelf.keep_found(|id| id != "harbor").unwrap();
+        assert_eq!(names(&shelf), ["C"]);
+        assert_eq!(names(&Shelf::open(vault).unwrap()), ["C"]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

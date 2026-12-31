@@ -202,6 +202,34 @@ try {
         Assert-HomeworkResult ((Invoke-Homework show).result.games[0].id -eq $galaxy) '거부한 뒤에도 숙제 파일을 읽음'
     }
     finally { [IO.File]::Delete($calendar) }
+    # 다른 달력의 파일. 고른 분류의 일정을 후보로 보여 주기만 하고, 그대로 묶어 events-import에 넣을 수 있다.
+    try {
+        [IO.File]::WriteAllText($calendar, (@('BEGIN:VCALENDAR',
+            'BEGIN:VEVENT', 'UID:winter@example.com', 'SUMMARY:겨울 축제\, 1부', 'DTSTART:29981216T190000Z', 'DTEND:29990107T145900Z',
+            'URL:https://example.com/notice', 'CATEGORIES:Galaxy,Event', 'END:VEVENT',
+            'BEGIN:VEVENT', 'UID:weekly', 'SUMMARY:매주 방송', 'DTSTART:29981216T190000Z', 'RRULE:FREQ=WEEKLY', 'CATEGORIES:Galaxy,Event', 'END:VEVENT',
+            'BEGIN:VEVENT', 'UID:old', 'SUMMARY:지난 축제', 'DTSTART:20200101T000000Z', 'DTEND:20200108T000000Z', 'CATEGORIES:Galaxy,Event', 'END:VEVENT',
+            'BEGIN:VEVENT', 'UID:other', 'SUMMARY:다른 게임', 'DTSTART:29981216T190000Z', 'CATEGORIES:Harbor,Event', 'END:VEVENT',
+            'END:VCALENDAR') -join "`r`n"))
+        $read = Invoke-Homework events-read --ics $calendar --preset galaxy --category 'Galaxy, Event'
+        $found = $read.result
+        Assert-HomeworkResult (!$read.saved -and @($found.events).Count -eq 1 -and $found.ended -eq 1 -and ($found.categories -join ',') -ceq 'Event,Galaxy,Harbor') '달력 파일 읽기'
+        $winter = $found.events[0]
+        Assert-HomeworkResult ($winter.preset -ceq 'galaxy' -and $winter.name -ceq '겨울 축제, 1부' -and "$($winter.start) $($winter.startTime)" -ceq '2998-12-17 04:00' -and
+            "$($winter.end) $($winter.endTime)" -ceq '2999-01-07 23:59') '한국 시각의 일정 후보'
+        Assert-HomeworkResult (@($found.skipped).Count -eq 1 -and $found.skipped[0].name -ceq '매주 방송' -and $found.skipped[0].reason) '읽지 못한 일정의 까닭'
+        $all = (Invoke-Homework events-read --ics $calendar --game $galaxy).result.events
+        Assert-HomeworkResult (@($all).Count -eq 2 -and $all[0].game -ceq $galaxy) '분류를 고르지 않으면 모두'
+        [IO.File]::WriteAllText($list, (ConvertTo-Json -Depth 5 @{ events = @($found.events) }))
+        $import = Invoke-Homework events-import --file $list
+        Assert-HomeworkResult ($import.saved -and $import.result.created -eq 1 -and !(Invoke-Homework events-import --file $list).saved) '읽은 후보 넣기'
+        Assert-HomeworkResult ((Invoke-Homework task-remove --task $import.result.items[0].id).saved) '넣은 후보 삭제'
+        foreach ($wrong in @('', ' --preset none', ' --game none', " --game $galaxy --preset galaxy", ' --preset galaxy --wrong true')) {
+            Assert-HomeworkError "events-read --ics `"$calendar`"$wrong"
+        }
+        foreach ($wrong in @($file, "$calendar.없음")) { Assert-HomeworkError "events-read --ics `"$wrong`" --preset galaxy" }
+    }
+    finally { [IO.File]::Delete($calendar) }
     # 하루짜리 일정이 있는 게임의 시각을 늦춰 시작보다 먼저 끝나게 하지 않는다.
     $short = (Invoke-Homework task-add --game $g --name '아침 행사' --kind Season --start 2027-01-02 --end 2027-01-02 --end-time 08:00).result.id
     Assert-HomeworkError "game-edit --game $g --name x --reset 09:00"

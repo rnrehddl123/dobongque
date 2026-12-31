@@ -88,6 +88,8 @@ struct CodeState<'a> {
     expires_at: Option<Korean>,
     /// 코드를 넣는 웹 페이지. 게임 안에서만 넣으면 null
     url: Option<String>,
+    /// 서버가 모아 온 사이트의 이름. 관리자가 적은 것이면 null
+    source: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -192,6 +194,7 @@ fn code_state<'a>(g: &Game, code: &'a RedeemCode) -> CodeState<'a> {
         used: codes::is_used(g, &code.code),
         expires_at: code.expires_at.map(Korean),
         url: codes::redeem_url(g.preset_id.as_deref(), code),
+        source: code.source.as_deref(),
     }
 }
 

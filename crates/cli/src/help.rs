@@ -44,6 +44,9 @@ pub const HELP: Help = Help {
         "event-put --game ID|--preset 프리셋ID --key 일정키 [--name 이름] [--start 시작일|none] [--end 종료일|none] \
          [--reset 시각|none] [--end-time 종료시각|none] [--url 주소|none] [--video 영상링크|none] [--note 노트|none] [--optional true|false] [--target 양의정수]  키가 있으면 지정한 항목만 수정, \
          없으면 시즌 숙제 추가(--name 필요)",
+        "events-read --ics 경로 --game ID|--preset 프리셋ID [--category '분류,분류']  다른 달력의 iCalendar 파일에서 아직 끝나지 않은 \
+         일정을 골라 보여 줌. 저장하지 않음. 분류를 적으면 모두 붙은 것만, 고를 이름은 categories에. 읽지 못한 것은 까닭과 함께 \
+         skipped로. events를 공지와 견준 뒤 {\"events\":[…]}로 묶어 events-import에 넣음",
         "events-import --file 경로  UTF-8 JSON {\"events\":[{\"preset\"|\"game\",\"key\",\"name\",\"start\",\"end\",\
          \"startTime\",\"endTime\",\"url\",\"optional\",\"target\"}]}을 한꺼번에 반영. 없는 게임은 skipped로 보고",
         "presets  템플릿(프리셋) 목록과 숙제. 서버에서 마지막으로 받은 것",

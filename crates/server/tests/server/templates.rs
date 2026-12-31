@@ -303,8 +303,9 @@ fn 리딤코드를_알리고_쓴_것을_적는다() {
     let (state, took) = waiting.join().unwrap();
     assert!(took < Duration::from_secs(5), "{took:?}");
     let code = &state["games"][0]["codes"][0];
-    assert_eq!(keys(code), "code expiresAt rewards url used verified");
+    assert_eq!(keys(code), "code expiresAt rewards source url used verified");
     assert!(code["used"] == false && code["verified"] == true && code["expiresAt"] == "3000-01-01T00:00:00+09:00");
+    assert_eq!(code["source"], NONE, "관리자가 적은 것에는 출처가 없다");
 
     // 쓴 것은 계정마다 따로다. 같은 코드를 다시 적으면 바꾼다.
     let game = format!("/api/games/{}", text(&state["games"][0]["id"]));

@@ -13,7 +13,7 @@ use crate::ui::{Align, Frame, STEPPER_HEIGHT, Stepper, Style, Tools, Ui};
 use crate::view::Look;
 use homework_core::address::{self, Address};
 use homework_core::clock;
-use homework_core::codes::{RedeemCode, how_to_enter, is_used, redeem_url};
+use homework_core::codes::{RedeemCode, how_to_enter, is_used, redeem_url, sources};
 use homework_core::input::{MAX_TARGET, split_target};
 use homework_core::note::{self, MAX_NOTE};
 use homework_core::ops::{check_event, check_events};
@@ -1690,6 +1690,12 @@ impl CodesForm {
         let row = sheet.row(31.3);
         let w = sheet.ui.button_width(tr!("닫기", "Close"), 13.0, Style::Plain, 14.0);
         let close = Area { x: row.right() - w, w, ..row };
+        let sites = sources(listed.iter().flat_map(|(_, codes)| codes.iter().copied()));
+        if !sites.is_empty() {
+            let room = Area { w: row.w - w - sheet.ui.px(8.0), ..row };
+            let text = trf!("코드 출처: {sites}", "Sources: {sites}");
+            sheet.ui.text(room, Align::Left, &text, Font::new(11.0), theme::sub());
+        }
         sheet.ui.button(close, (tr!("닫기", "Close"), 13.0), Style::Plain, form(FormAction::Cancel), "");
         scrolled
     }
@@ -2481,6 +2487,7 @@ mod tests {
             added_at: None,
             expires_at: (text == "끝").then_some(NOW),
             url: url.map(Into::into),
+            source: url.map(|_| "list.example".into()),
         };
         let mut templates = Templates::built_in().clone();
         let harbor = templates.games.iter_mut().find(|preset| preset.id == "harbor").unwrap();
@@ -2501,6 +2508,7 @@ mod tests {
         };
         let before = places(&form, &state, &mut tools);
         assert!(before[0] < before[1] && before[2].is_none(), "기한이 지난 코드는 보이지 않는다");
+        assert!(tools.fonts.drawn().any(|text| text == "코드 출처: list.example"));
         let copy = FormAction::CopyCode("a".into(), "하나".into());
         assert_eq!(form.act(&copy, &mut state), Outcome::Copy("하나".into()));
         assert_eq!(places(&form, &state, &mut tools), before, "안내가 바뀌어도 줄은 움직이지 않는다");

@@ -736,6 +736,7 @@ mod tests {
             added_at: Some(now.plus(added * MINUTE)),
             expires_at: None,
             url: None,
+            source: None,
         };
         let codes = vec![code("NEW1", 5), code("NEW2", 5), code("OLD", -5)];
         templates.games.iter_mut().find(|preset| preset.id == "harbor").unwrap().codes = codes;

@@ -83,9 +83,10 @@ pub const GUIDE: Guide = Guide {
                 지우고 다시 만들지 말고 PATCH로 바꿔야 이미 가져간 사람에게 새 숙제로 알리지 않습니다. 기간이 있는 이벤트는 \
                 템플릿의 events에 따로 있고 sourceKey로 구분합니다. 더하면 newTasks로 알리고, 이름, 기간, 주소, 영상, 노트를 \
                 고치면 이미 가져간 숙제에도 옮기되 그 사람이 직접 바꾼 값은 그대로 둡니다. 끝난 이벤트는 저절로 빠집니다.",
-    codes: "리딤코드는 관리자가 POST /api/presets/{presetId}/codes로 적고 State의 games[].codes에 있습니다. verified가 false면 \
-            확인되지 않은 코드라 안 될 수 있습니다. 코드를 넣는 것은 사람이 게임이나 url의 페이지에서 하고, 여기에는 썼다는 것만 적습니다. \
-            공식 공지에서 본 것이 아니면 verified를 false로 보냅니다.",
+    codes: "리딤코드는 State의 games[].codes에 있습니다. 관리자가 POST /api/presets/{presetId}/codes로 적고, 서버의 sources.json에 \
+            적어 둔 목록이 있으면 서버가 한 시간마다 모읍니다. 모은 코드에는 가져온 사이트의 이름(source)이 있고, 적은 코드는 null입니다. \
+            verified가 false면 확인되지 않은 코드라 안 될 수 있습니다. 코드를 넣는 것은 사람이 게임이나 url의 페이지에서 하고, \
+            여기에는 썼다는 것만 적습니다. 공식 공지에서 본 것이 아니면 verified를 false로 보냅니다.",
     stamina: "행동력은 게임에서 본 값을 적으면 회복 속도로 지금 값(count)과 가득 차는 때(fullAt)를 계산합니다. 쓴 만큼 줄여 적으면 \
               차던 1은 이어서 셉니다. seconds는 1이 차는 초입니다. staminaKind에 그 게임에서 부르는 이름과 알려진 max, seconds, 한 번에 쓰는 양(spends)이 있습니다.",
     notifications: "계정마다 한 곳으로 알림을 보냅니다. target은 {\"kind\":\"discord\",\"url\":\"웹훅 주소\"}, \
@@ -219,7 +220,19 @@ pub const GUIDE: Guide = Guide {
             r#"{"code":"GIFT2026","rewards":"젬 ×100","expires":"2026-12-31","url":null,"verified":false}"#,
             "리딤코드를 적는다. 모든 계정에 알린다. expires는 쓸 수 있는 마지막 날, url은 코드를 넣는 웹 페이지, verified는 되는 것을 확인했는지(기본 true)",
         ),
-        admin("DELETE", "/api/presets/{presetId}/codes/{code}", "", "관리자가 적은 리딤코드를 지운다"),
+        admin(
+            "DELETE",
+            "/api/presets/{presetId}/codes/{code}",
+            "",
+            "관리자가 적은 리딤코드를 지운다. 모은 코드는 지울 수 없다",
+        ),
+        admin(
+            "GET",
+            "/api/codes/status",
+            "",
+            "리딤코드를 모으는 곳마다 마지막으로 읽은 결과 {sources:[{preset,site,count,checkedAt,succeededAt,error}]}. \
+             실패하면 error에 까닭이 있고 전에 모은 코드를 그대로 쓴다. 모으지 않으면 빈 배열",
+        ),
         // 밖으로 보내는 알림
         on(
             "GET",

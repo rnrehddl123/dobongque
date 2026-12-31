@@ -5,6 +5,7 @@ pub mod lang;
 
 pub mod address;
 pub mod alerts;
+pub mod candidates;
 #[cfg(windows)]
 pub mod client;
 pub mod clock;

@@ -47,6 +47,7 @@ mod tests {
                 added_at: None,
                 expires_at: verified.then_some(now.date().plus_days(8)),
                 url: verified.then(|| "https://example.com".into()),
+                source: verified.then(|| "example.com".into()),
             };
             game.codes = vec![code("ONE", true), code("TWO", false)];
         }

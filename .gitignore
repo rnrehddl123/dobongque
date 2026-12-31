@@ -12,6 +12,7 @@ data.json
 data.*.json
 data.error.log
 body.json
+sources.json
 
 # 임시 파일
 *.part

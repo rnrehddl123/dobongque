@@ -3,6 +3,7 @@
 mod accounts;
 mod api;
 mod codes;
+mod collect;
 mod command;
 mod feeds;
 mod fields;
@@ -30,7 +31,7 @@ use std::path::PathBuf;
 use std::pin::pin;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, watch};
 use vault::Vault;
@@ -126,7 +127,7 @@ fn serve() -> Result<(), Broken> {
     };
     let app = Arc::new(App::new(vault, accounts, options)?);
     let address = address()?;
-    let mut worker = app.start_worker();
+    let mut workers = app.start_workers();
     let threads = std::thread::available_parallelism().map_or(MIN_THREADS, usize::from);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(threads.clamp(MIN_THREADS, MAX_THREADS))
@@ -141,15 +142,16 @@ fn serve() -> Result<(), Broken> {
         println!("http://{} 시작", listener.local_addr().map_err(failed)?);
         let stop = async {
             stop_requested().await;
-            worker.iter_mut().for_each(Worker::quit);
+            workers.iter_mut().for_each(Worker::quit);
         };
         listen(app, listener, stop).await;
         Ok(())
     });
     // 저장 중이던 작업이 끝나기를 기다린다.
     drop(runtime);
-    if let Some(worker) = worker {
-        worker.join(LAST_WORK);
+    let limit = Instant::now() + LAST_WORK;
+    for worker in workers {
+        worker.join(limit.saturating_duration_since(Instant::now()));
     }
     result
 }
@@ -251,7 +253,6 @@ mod tests {
     use super::*;
     use accounts::Secret;
     use homework_core::ids::new_id;
-    use std::time::Instant;
 
     /// 요청을 보내고 연결이 끊길 때까지 받은 것.
     fn ask(address: SocketAddr, request: String) -> String {

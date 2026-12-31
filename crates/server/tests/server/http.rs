@@ -24,6 +24,7 @@ fn 로그인하지_않으면_모두_거부한다() {
         "/api/widget/download",
         "/api/notifications",
         "/api/calendar",
+        "/api/codes/status",
         "/api/unknown",
     ];
     let writes = [

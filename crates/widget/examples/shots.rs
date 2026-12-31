@@ -151,6 +151,7 @@ fn main() {
         added_at: None,
         expires_at: checked.then_some(now.date().plus_days(8)),
         url: checked.then(|| "https://example.com".into()),
+        source: checked.then(|| "example.com".into()),
     };
     for (i, preset) in templates.games.iter_mut().enumerate().filter(|(i, _)| i % 2 == 0) {
         preset.codes = vec![
