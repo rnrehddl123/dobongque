@@ -116,11 +116,13 @@ fn 처음_연결하고_기기의_설정을_지킨다() {
 
     // 빈 서버에는 PC의 게임이 올라간다.
     let empty = Home::new();
-    let (mut data, [g, ..]) = sample();
+    let (mut data, [g, a, ..]) = sample();
     data.launch_paths.insert(g.clone(), r"C:\Games\secret.exe".into());
+    data.task_launch_paths.insert(a, r"C:\Games\secret.exe".into());
     let seeded = empty.device().sync(&data).unwrap();
     // 실행 파일은 이 PC에만 있고 서버의 어떤 답에도 나오지 않는다.
     assert_eq!(seeded.data.launch_paths, data.launch_paths);
+    assert_eq!(seeded.data.task_launch_paths, data.task_launch_paths);
     let seen = empty.web.get("/api/state").to_string();
     assert!(seen.contains(&g) && !seen.contains("secret.exe") && !seen.to_lowercase().contains("launch"));
     assert_eq!((&seeded.data.games, seeded.revision), (&data.games, 1));

@@ -4,7 +4,7 @@ use crate::json;
 use crate::stamina::Stamina;
 use crate::time::DateTime;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// 파일에 이름으로 적는 열거형. 읽을 때는 대소문자를 가리지 않고, 순서 번호도 받는다.
 macro_rules! named_enum {
@@ -363,13 +363,20 @@ pub struct AppData {
     /// `Game`에 넣지 않고 서버에도 보내지 않는다.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub launch_paths: BTreeMap<String, String>,
+    /// 이 PC에서 숙제를 대신 할 매크로의 실행 파일 (숙제 ID → 경로). `launch_paths`와 같은 까닭으로 `Task`에 넣지 않는다.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub task_launch_paths: BTreeMap<String, String>,
 }
 
 impl AppData {
-    /// 없는 게임의 실행 파일을 잊는다. 게임이 지워지는 길이 여럿이라 저장할 때마다 부른다.
+    /// 없는 게임과 숙제의 실행 파일을 잊는다. 지워지는 길이 여럿이라 저장할 때마다 부른다.
     pub fn prune_launch_paths(&mut self) {
         let games = &self.games;
         self.launch_paths.retain(|id, _| games.iter().any(|game| game.id == *id));
+        if !self.task_launch_paths.is_empty() {
+            let tasks: HashSet<&str> = games.iter().flat_map(|game| &game.tasks).map(|task| task.id.as_str()).collect();
+            self.task_launch_paths.retain(|id, _| tasks.contains(id.as_str()));
+        }
     }
 }
 
@@ -394,6 +401,7 @@ impl Default for AppData {
             theme: Theme::Dark,
             language: None,
             launch_paths: BTreeMap::new(),
+            task_launch_paths: BTreeMap::new(),
         }
     }
 }
@@ -418,6 +426,7 @@ pub(crate) const APP_FIELDS: &[&str] = &[
     "Theme",
     "Language",
     "LaunchPaths",
+    "TaskLaunchPaths",
 ];
 pub(crate) const GAME_FIELDS: &[&str] = &[
     "Id",
@@ -502,6 +511,7 @@ mod tests {
             theme: Theme::Light,
             language: Some(Language::English),
             launch_paths: [("g".into(), "C:\\g.exe".into())].into(),
+            task_launch_paths: [("t".into(), "C:\\t.lnk".into())].into(),
             ..AppData::default()
         };
         assert_eq!(names(&to_file_text(&task)), TASK_FIELDS);

@@ -114,6 +114,7 @@
 ### 게임 실행과 글꼴
 
 - **게임 실행**은 게임 설정 창의 "실행 파일"에서 이 PC의 `.exe`나 `.lnk`를 고르면 게임 카드의 버튼과 게임 메뉴에 나온다. 경로는 `data.json`의 `LaunchPaths`에 게임 ID별로만 적는다. **`Game`에 넣거나 서버, 템플릿으로 보내지 않는다.** 밖에서 온 데이터가 이 PC의 프로그램을 실행하게 할 수 없어야 하기 때문이다. 저장할 때와 실행하기 직전에 `crates\core\src\launch.rs`의 `find`로 확인한다. 인수는 받지 않으므로 필요하면 바로 가기를 만들어 고른다. 게임을 지우면 경로도 지운다.
+- **숙제 매크로**는 숙제에 걸어 둔 이 PC의 `.exe`나 `.lnk`를 한 번에 하나씩 돌리고, 성공하면 체크한다. 숙제 줄과 게임 카드의 번개 버튼, 두 메뉴에서 켜고 멈춘다. 줄의 나머지를 누르면 전처럼 체크한다. 진행 줄은 본문이 움직이지 않게 아래의 알림 줄 위에 두고, 접거나 다른 게임을 보아도 남긴다. 규칙과 연동 규약은 [숙제 매크로](MACROS.md)에 있다.
 - **프리텐다드 설치**는 `font.rs`에 있다. 글꼴이 없는 PC에서 기본 파일을 쓰는 위젯을 처음 켤 때 한 번만 묻는다. "예"면 공식 배포본 1.3.9를 받아 SHA-256을 확인하고 이 사용자에게만 설치한 뒤 바로 쓴다. 받지 못했으면 다음에 켤 때 묻지 않고 다시 받는다. 답은 `HKCU\Software\DobongQue`의 `Font`에 적는다(`Wanted`는 아직 설치하지 못함, `Done`은 더 할 일 없음). `--data`로 켠 위젯은 묻지 않는다. 위젯을 지워도 글꼴은 남는다.
 
 ### 새 버전으로 바꾸기
@@ -170,7 +171,7 @@
 ### 접속 정보와 계정
 
 - 접속 정보는 PC의 `data.sync.json`에 저장한다. 토큰은 Windows의 데이터 보호(DPAPI)로 암호화해 같은 PC의 같은 Windows 사용자만 열 수 있다. 다른 PC로 옮기면 다시 로그인한다. 이전 버전이 평문으로 적어 둔 토큰은 새 위젯을 처음 켤 때 암호화하고, 그 뒤에는 이전 버전의 위젯과 `dq.exe`가 읽지 못한다. 비밀번호는 저장하지 않는다. 기기별 토큰을 따로 발급하면 로그아웃 시 다른 기기는 계속 쓸 수 있다.
-- 동기화 본문에는 게임만 들어간다. `Left`, `Top`, `Topmost`, `Compact`, `ShowCalendar`, `ShowToday`, `HideDone`, `HideOptional`, `ReminderMinutes`, `StaminaMinutes`, `MuteCodes`, `MuteHotkey`, `Opacity`, `Theme`, `Language`, `LaunchPaths`는 각 PC에 남는다.
+- 동기화 본문에는 게임만 들어간다. `Left`, `Top`, `Topmost`, `Compact`, `ShowCalendar`, `ShowToday`, `HideDone`, `HideOptional`, `ReminderMinutes`, `StaminaMinutes`, `MuteCodes`, `MuteHotkey`, `Opacity`, `Theme`, `Language`, `LaunchPaths`, `TaskLaunchPaths`는 각 PC에 남는다.
 - 게임과 숙제는 계정마다 따로다. 계정의 ID는 스냅샷의 `serverId`이며, 이 PC의 숙제가 누구 것인지는 `SyncBase`의 `ServerId`로 안다. `dq.exe`는 지금 쓰는 계정의 `data.json`만 다룬다.
 - 위젯에서 다른 계정으로 로그인하면 묻지 않고 그 계정의 숙제로 바꾼다(`File::switch`). 쓰던 숙제는 같은 폴더의 `data.account-ID.json`에 보관하고, 그 계정으로 돌아오면 되살려 서버와 맞춘 뒤 이 파일을 지운다. 이 파일에는 아직 보내지 못한 편집이 있을 수 있으므로 함부로 지우지 않는다.
 - 어느 계정에도 연결한 적 없는 숙제는 계정이 비어 있으면 올리고, 계정에 게임이 있으면 서버의 것을 쓰면서 `data.account-local1.json`처럼 번호를 붙여 보관한다. 이 파일은 저절로 되살리지 않는다.

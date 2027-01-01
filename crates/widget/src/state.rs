@@ -2,6 +2,7 @@
 
 use crate::action::{Action, Id};
 use crate::info::{GameInfo, Section, TaskInfo};
+use crate::macros::Macros;
 use dobongque_core::clock;
 use dobongque_core::codes::{self, RedeemCode};
 use dobongque_core::ids::new_id;
@@ -13,11 +14,13 @@ use dobongque_core::stamina::Stamina;
 use dobongque_core::templates::Templates;
 use dobongque_core::version::Version;
 use dobongque_core::{AppData, DateTime, Game, Language, SyncCheckpoint, Task, TaskKind, Theme};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 /// 알림 줄을 보여 주는 시간 (밀리초)
 const TOAST_TIME: u64 = 6000;
+/// 로그를 열 수 있는 알림은 읽고 누를 틈을 더 준다.
+const LOG_TIME: u64 = 15_000;
 /// 방금 끝낸 줄을 남겨 두는 시간 (밀리초)
 const LINGER_TIME: u64 = 1500;
 const UNDO_LIMIT: usize = 50;
@@ -41,6 +44,8 @@ pub struct Toast {
     pub text: String,
     /// 되돌리기 버튼을 붙일지
     pub undo: bool,
+    /// 로그 열기 버튼으로 열 파일이나 폴더
+    pub log: Option<String>,
     until: u64,
 }
 
@@ -109,7 +114,8 @@ impl Entry {
 enum Undo {
     /// 체크를 바꾸기 전의 완료 시각, 횟수, 기록 시각
     Checks(Vec<(Id, Option<DateTime>, i32, Option<DateTime>)>),
-    Removed(Vec<Removed>),
+    /// 지운 숙제와, 거기에 정해 두었던 매크로(숙제 ID → 경로)
+    Removed(Vec<Removed>, BTreeMap<Id, String>),
     /// 보관한 게임
     Paused(Id),
 }
@@ -143,6 +149,8 @@ pub struct State {
     undo: Vec<Undo>,
     lingering: Vec<Id>,
     linger_until: u64,
+    /// 돌거나 차례를 기다리는 매크로
+    pub macros: Macros,
     /// 파일에 저장하지 않은 변경이 있다.
     pub unsaved: bool,
     /// 게임이나 숙제가 바뀔 때마다 올라간다. 동기화 중에 바뀌었는지 알아본다.
@@ -191,6 +199,7 @@ impl State {
             undo: Vec::new(),
             lingering: Vec::new(),
             linger_until: 0,
+            macros: Macros::default(),
             unsaved: false,
             version: 0,
             origin: 0,
@@ -448,6 +457,23 @@ impl State {
         self.unsaved = true;
     }
 
+    /// 이 PC에서 숙제를 대신 할 매크로.
+    pub fn task_launch_path(&self, id: &str) -> Option<&str> {
+        self.data.task_launch_paths.get(id).map(String::as_str)
+    }
+
+    /// 매크로를 정하거나 None으로 지운다. 게임의 실행 파일처럼 이 PC에만 둔다.
+    pub fn set_task_launch_path(&mut self, id: &str, path: Option<&str>) {
+        if self.find(id).is_none() || self.task_launch_path(id) == path {
+            return;
+        }
+        match path {
+            Some(path) => drop(self.data.task_launch_paths.insert(id.into(), path.into())),
+            None => drop(self.data.task_launch_paths.remove(id)),
+        }
+        self.unsaved = true;
+    }
+
     pub fn periodic_open(&self, game: &str) -> bool {
         self.editing || !self.folded_periodic.contains(game)
     }
@@ -495,7 +521,13 @@ impl State {
     // ───── 잠깐 보이는 것 ─────
 
     pub fn say(&mut self, text: impl Into<String>, undo: bool) {
-        self.toast = Some(Toast { text: text.into(), undo, until: self.tick + TOAST_TIME });
+        self.toast = Some(Toast { text: text.into(), undo, log: None, until: self.tick + TOAST_TIME });
+    }
+
+    /// 로그가 있으면 바로 열 수 있게 알린다.
+    pub fn say_with_log(&mut self, text: impl Into<String>, log: Option<String>) {
+        let time = if log.is_some() { LOG_TIME } else { TOAST_TIME };
+        self.toast = Some(Toast { text: text.into(), undo: false, log, until: self.tick + time });
     }
 
     /// 때가 지난 알림과 줄을 치운다. 화면이 달라졌으면 true.
@@ -642,7 +674,7 @@ impl State {
                     }
                 }
             }
-            Undo::Removed(tasks) => {
+            Undo::Removed(tasks, mut paths) => {
                 let mut keys = HashSet::new();
                 let mut error = None;
                 for Removed { game_id, task, .. } in &tasks {
@@ -665,12 +697,15 @@ impl State {
                     }
                 }
                 if let Some(text) = error {
-                    self.push_undo(Undo::Removed(tasks));
+                    self.push_undo(Undo::Removed(tasks, paths));
                     self.say(text, false);
                     return;
                 }
                 for (old, new) in put_back(&mut self.data.games, tasks) {
                     self.rename(&old, &new);
+                    if let Some(path) = paths.remove(&old) {
+                        self.data.task_launch_paths.insert(new, path);
+                    }
                 }
             }
             Undo::Paused(id) => {
@@ -691,6 +726,14 @@ impl State {
                 tasks.iter_mut().filter(|t| t.0 == old).for_each(|t| t.0 = new.into());
             }
         }
+        self.macros.rename(old, new);
+    }
+
+    /// 지운 숙제를 되돌릴 수 있게 적는다. 저장하면 매크로의 경로가 파일에서 지워지므로 여기에 옮겨 둔다.
+    fn remember_removed(&mut self, tasks: Vec<Removed>) {
+        let paths = &mut self.data.task_launch_paths;
+        let taken = tasks.iter().filter_map(|removed| paths.remove_entry(&removed.task.id)).collect();
+        self.push_undo(Undo::Removed(tasks, taken));
     }
 
     fn forget(&mut self) {
@@ -706,14 +749,19 @@ impl State {
         game.tasks.sort_by_key(Section::of);
     }
 
-    /// 그 구역의 끝에 넣는다.
-    pub fn add_task(&mut self, game_id: &str, task: Task) -> bool {
-        self.add_tasks(game_id, [task])
+    /// 그 구역의 끝에 넣고 새 ID를 돌려준다. 게임이 없어졌으면 None.
+    pub fn add_task(&mut self, game_id: &str, task: Task) -> Option<Id> {
+        let id = new_id();
+        self.insert(game_id, [Task { id: id.clone(), ..task }]).then_some(id)
     }
 
     pub fn add_tasks(&mut self, game_id: &str, tasks: impl IntoIterator<Item = Task>) -> bool {
+        self.insert(game_id, tasks.into_iter().map(|task| Task { id: new_id(), ..task }))
+    }
+
+    fn insert(&mut self, game_id: &str, tasks: impl IntoIterator<Item = Task>) -> bool {
         let Some(game) = self.data.games.iter_mut().find(|g| g.id == game_id) else { return false };
-        game.tasks.extend(tasks.into_iter().map(|task| Task { id: new_id(), ..task }));
+        game.tasks.extend(tasks);
         Self::arrange(game);
         self.changed();
         true
@@ -732,7 +780,7 @@ impl State {
         let (kind, is_optional) = (self.entry.kind, self.entry.optional);
         let task = Task { name: name.into(), kind, is_optional, target, ..Task::default() };
         let game = self.selected.clone();
-        if self.add_task(&game, task) {
+        if self.add_task(&game, task).is_some() {
             self.entry.name.clear();
             self.entry.chosen = None;
         }
@@ -773,8 +821,8 @@ impl State {
         let game = &mut self.data.games[g];
         let task = game.tasks.remove(index);
         let text = trf!("'{}' 삭제함", "Deleted '{}'", task.name);
-        let undo = Undo::Removed(vec![Removed { game_id: game.id.clone(), index, task }]);
-        self.push_undo(undo);
+        let removed = Removed { game_id: game.id.clone(), index, task };
+        self.remember_removed(vec![removed]);
         self.changed();
         self.say(text, true);
         true
@@ -787,7 +835,7 @@ impl State {
             return;
         }
         let text = trf!("끝난 일정 {}개 삭제함", "Deleted ended events ({})", removed.len());
-        self.push_undo(Undo::Removed(removed));
+        self.remember_removed(removed);
         self.changed();
         self.say(text, true);
     }
@@ -976,7 +1024,7 @@ impl State {
         self.unsaved = true;
     }
 
-    /// 없어지거나 쉬게 된 게임에 붙여 둔 것을 치운다.
+    /// 없어지거나 쉬게 된 게임과 없어진 숙제에 붙여 둔 것을 치운다.
     fn forget_missing(&mut self) {
         self.data.prune_launch_paths();
         let games = &self.data.games;
@@ -1289,6 +1337,30 @@ mod tests {
         state.filter_calendar("b");
         state.remove_game("b");
         assert!(state.calendar_game().is_none() && state.data.launch_paths.is_empty());
+    }
+
+    #[test]
+    fn 지운_숙제의_매크로도_함께_되돌린다() {
+        let mut state = state();
+        for id in ["하나", "지난", "둘", "없음"] {
+            state.set_task_launch_path(id, Some(r"C:\매크로.lnk"));
+        }
+        assert!(state.data.task_launch_paths.len() == 3 && state.unsaved && state.version == 0);
+        state.remove_task("하나");
+        state.remove_ended(None);
+        assert_eq!(state.data.task_launch_paths.keys().collect::<Vec<_>>(), ["둘"]);
+        // 그 사이 저장해도 잊지 않는다.
+        state.data.prune_launch_paths();
+        state.undo();
+        state.undo();
+        let back: Vec<_> =
+            state.game("a").unwrap().tasks.iter().filter(|t| ["하나", "지난"].contains(&&*t.name)).collect();
+        assert!(back.len() == 2 && back.iter().all(|task| state.task_launch_path(&task.id) == Some(r"C:\매크로.lnk")));
+        state.set_task_launch_path("둘", None);
+        assert!(state.task_launch_path("둘").is_none());
+        // 다른 기기에서 지운 게임의 숙제
+        state.adopt(state.data.games[1..].to_vec(), None);
+        assert!(state.data.task_launch_paths.is_empty());
     }
 
     #[test]

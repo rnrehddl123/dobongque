@@ -4,6 +4,7 @@ use crate::action::{Action, Menu};
 use crate::canvas::Area;
 use crate::forms::{PresetForm, StaminaForm};
 use crate::input::{Input, Key};
+use crate::macros::Phase;
 use crate::state::State;
 use crate::text::Font;
 use crate::theme;
@@ -49,6 +50,11 @@ fn paused_row(state: &State) -> Option<Row> {
     (count > 0).then(|| item(trf!("보관한 게임 {count}개…", "Paused games ({count})…"), Action::OpenPaused))
 }
 
+/// 매크로가 돌 때만 넣는 줄
+fn stop_row(state: &State) -> Option<Row> {
+    state.macros.is_busy().then(|| item(tr!("매크로 모두 중지", "Stop all macros"), Action::StopMacros))
+}
+
 /// 메뉴에 넣을 줄. 연 사이에 대상이 지워졌으면 비어 있다.
 pub fn rows(state: &State, menu: &Menu) -> Vec<Row> {
     match menu {
@@ -56,7 +62,18 @@ pub fn rows(state: &State, menu: &Menu) -> Vec<Row> {
             let Some(game) = state.game(id) else { return vec![] };
             let mut rows = Vec::new();
             if state.launch_path(id).is_some() {
-                rows.extend([item(tr!("게임 실행", "Launch game"), Action::LaunchGame(id.clone())), Row::Line]);
+                rows.push(item(tr!("게임 실행", "Launch game"), Action::LaunchGame(id.clone())));
+            }
+            if state.has_macros(id) {
+                let label = match state.macros_left(id).len() {
+                    0 => tr!("매크로 일괄 실행", "Run macros").into(),
+                    left => trf!("매크로 일괄 실행 ({left}개)", "Run macros ({left})"),
+                };
+                rows.push(item(label, Action::RunGame(id.clone())));
+            }
+            rows.extend(stop_row(state));
+            if !rows.is_empty() {
+                rows.push(Row::Line);
             }
             rows.extend([
                 item(tr!("중요 숙제 모두 완료", "Complete all important tasks"), Action::CompleteGame(id.clone())),
@@ -132,10 +149,34 @@ pub fn rows(state: &State, menu: &Menu) -> Vec<Row> {
             } else {
                 tr!("부가 숙제로 옮기기", "Move to optional")
             };
-            let mut rows = vec![
+            let mut rows = Vec::new();
+            if state.task_launch_path(id).is_some() {
+                let (run, stop) = (Action::RunTask(id.clone()), Action::StopTask(id.clone()));
+                rows.push(match state.macros.phase(id) {
+                    Phase::Idle => item(tr!("매크로 실행", "Run macro"), run),
+                    Phase::Waiting(_) => item(tr!("매크로 대기 취소", "Remove macro from queue"), stop),
+                    Phase::Running => item(tr!("매크로 중지", "Stop macro"), stop),
+                    Phase::Stopping => Row::Item {
+                        label: tr!("매크로 중지하는 중…", "Stopping macro…").into(),
+                        action: stop,
+                        enabled: false,
+                        checked: None,
+                    },
+                });
+            }
+            rows.extend(
+                state
+                    .macros
+                    .log(id)
+                    .map(|log| item(tr!("매크로 로그 열기", "Open macro log"), Action::OpenLog(log.into()))),
+            );
+            if !rows.is_empty() {
+                rows.push(Row::Line);
+            }
+            rows.extend([
                 item(tr!("숙제 수정…", "Edit task…"), Action::EditTask(id.clone())),
                 item(importance, Action::ToggleImportance(id.clone())),
-            ];
+            ]);
             if info.task.source_url.is_some() {
                 rows.push(item(tr!("공지 열기", "Open notice"), Action::OpenUrl(id.clone())));
             }
@@ -205,11 +246,15 @@ pub fn rows(state: &State, menu: &Menu) -> Vec<Row> {
                 },
             ]);
             rows.extend(paused_row(state));
-            rows.extend([
-                item(tr!("서버 연결…", "Server connection…"), Action::OpenServer),
-                Row::Line,
-                item(tr!("종료", "Quit"), Action::Quit),
-            ]);
+            rows.extend([item(tr!("서버 연결…", "Server connection…"), Action::OpenServer), Row::Line]);
+            rows.extend(stop_row(state));
+            // 위젯을 끄면 결과를 적을 곳이 없으므로 돌던 매크로도 함께 멈춘다.
+            let quit = if state.macros.is_busy() {
+                tr!("종료 (매크로 중지)", "Quit (stops the macro)")
+            } else {
+                tr!("종료", "Quit")
+            };
+            rows.push(item(quit, Action::Quit));
             rows
         }
     }
@@ -398,6 +443,7 @@ pub fn tip(text: &str, scale: f32, tools: &mut Tools) -> Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::macros::{End, Report};
     use crate::state::Update;
     use crate::ui::tests::tools;
     use dobongque_core::version::Version;
@@ -436,6 +482,27 @@ mod tests {
         assert!(matches!(&menu[4], Row::Item { action: Action::OpenLink(url), .. } if url == "https://a.b/2"));
         state.update_task("t", |t| (t.video, t.note) = (Some("https://youtu.be/1".into()), None));
         assert_eq!(labels(&rows(&state, &task))[2..], ["공지 열기", "영상 열기", "-", "숙제 삭제"]);
+        // 매크로는 정해 두었을 때만 맨 위에 보이고, 도는 동안에는 멈추는 줄로 바뀐다.
+        state.set_task_launch_path("t", Some(r"C:\t.lnk"));
+        let menu = rows(&state, &task);
+        assert_eq!(labels(&menu)[..3], ["매크로 실행", "-", "숙제 수정…"]);
+        assert!(matches!(&menu[0], Row::Item { action: Action::RunTask(id), enabled: true, .. } if id == "t"));
+        assert_eq!(labels(&rows(&state, &game))[..2], ["매크로 일괄 실행 (1개)", "-"]);
+        let number = state.start_macro("t").unwrap();
+        state.macro_started(r"C:\t.log".into());
+        let menu = rows(&state, &task);
+        assert_eq!(labels(&menu)[..3], ["매크로 중지", "매크로 로그 열기", "-"]);
+        assert!(matches!(&menu[0], Row::Item { action: Action::StopTask(id), .. } if id == "t"));
+        assert_eq!(labels(&rows(&state, &game))[1..3], ["매크로 모두 중지", "-"]);
+        let tray = rows(&state, &TRAY);
+        assert_eq!(labels(&tray)[tray.len() - 3..], ["-", "매크로 모두 중지", "종료 (매크로 중지)"]);
+        state.stop_macro("t");
+        assert!(matches!(&rows(&state, &task)[0], Row::Item { enabled: false, .. }));
+        state.macro_ended(number, End::Unknown, Report::default());
+        // 끝난 뒤에도 마지막 로그는 열 수 있다.
+        assert_eq!(labels(&rows(&state, &task))[..2], ["매크로 실행", "매크로 로그 열기"]);
+        state.set_task_launch_path("t", None);
+        assert!(!labels(&rows(&state, &game)).iter().any(|label| label.contains("매크로")));
         let undo = |state: &State| matches!(rows(state, &game)[2], Row::Item { enabled: true, .. });
         assert!(!undo(&state));
         state.check("t");

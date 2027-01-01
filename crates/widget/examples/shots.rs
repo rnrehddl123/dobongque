@@ -215,7 +215,25 @@ fn main() {
     }
     state.set_launch_path(&start, Some(r"C:\Games\게임 실행기.lnk"));
     shots.take(&state, "launch");
-    // 하루짜리 이벤트. 날짜와 시각이 칸에 다 들어가는지 본다.
+    // 매크로를 정한 숙제와 그중 돌고 있는 것
+    let tasks: Vec<String> = state.game(&start).unwrap().tasks.iter().map(|task| task.id.clone()).collect();
+    for id in &tasks {
+        state.set_task_launch_path(id, Some(r"C:\Macros\숙제 매크로.lnk"));
+    }
+    shots.take(&state, "macro");
+    state.queue_game(&start);
+    state.next_macro().unwrap();
+    state.toast = None;
+    shots.take(&state, "macro-running");
+    let stop = view::widget(&state, &shots.look(), &mut shots.tools).place(&Action::StopMacros).unwrap();
+    let text = "'거래소 정리' 매크로 실패 (종료 코드 6) · 에뮬레이터에 연결하지 못했어요";
+    state.say_with_log(text, Some(r"C:\a.log".into()));
+    shots.take_with(&state, "macro-failed", Look { pointer: Some((stop.x + 3, stop.y + 3)), ..shots.look() });
+    state.toggle_compact();
+    shots.take(&state, "macro-compact");
+    state.toggle_compact();
+    state.macros = Default::default();
+    state.toast = None; // 하루짜리 이벤트. 날짜와 시각이 칸에 다 들어가는지 본다.
     let mut event = Form::Task(TaskForm::event(&state));
     for (field, text) in [
         (Field::Name, "크리스마스 접속 보상"),

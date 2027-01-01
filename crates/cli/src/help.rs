@@ -66,7 +66,9 @@ pub const HELP: Help = Help {
         "game-move --game ID --index 순서",
         "game-remove --game ID  숙제까지 삭제",
         "task-add --game ID --name 이름 [숙제 옵션]  기본은 일일·중요·1회",
-        "task-edit --task ID 숙제옵션...  목표 변경 시 이번 주기의 횟수 유지, 새 목표 초과분 제외. 요일이나 날짜를 함께 바꾸면 새 주기로 셈",
+        "task-edit --task ID 숙제옵션... [--launch 실행파일|none]  목표 변경 시 이번 주기의 횟수 유지, 새 목표 초과분 제외. 요일이나 날짜를 함께 바꾸면 새 주기로 셈. \
+         --launch는 위젯의 숙제 줄에 생기는 실행 버튼이 열 매크로로, 종료 코드 0으로 끝나면 위젯이 1회 완료로 적음. 이 PC에 있는 .exe나 .lnk의 \
+         전체 경로만 받고 서버에 보내지 않음",
         "task-move --task ID --index 순서  중요 또는 부가 목록 안에서 이동",
         "task-remove --task ID",
         "count --task ID --value 횟수  0부터 목표까지, 0은 해제",

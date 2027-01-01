@@ -183,8 +183,10 @@ impl Store {
                 }
             }
         }
-        if let Some((_, Json::Object(paths))) = fields.iter().find(|(name, _)| name == "LaunchPaths") {
-            check_repeats(paths)?;
+        for (name, value) in fields {
+            if let ("LaunchPaths" | "TaskLaunchPaths", Json::Object(paths)) = (name.as_str(), value) {
+                check_repeats(paths)?;
+            }
         }
         Ok((parse(&bytes)?, Version::of(&bytes)))
     }
@@ -527,34 +529,42 @@ mod tests {
         store.save(&mut AppData { games: vec![Game::default()], ..AppData::default() }, None).unwrap();
         let plain = fs::read_to_string(store.path()).unwrap();
         assert!(!plain.contains("StartDate") && !plain.contains("SourceKey") && !plain.contains("Show"));
-        for name in ["MuteHotkey", "Opacity", "Theme", "Language", "LaunchPaths"] {
+        for name in ["MuteHotkey", "Opacity", "Theme", "Language", "LaunchPaths", "TaskLaunchPaths"] {
             assert!(!plain.contains(name), "{name}");
         }
     }
 
     #[test]
-    fn 이_PC의_설정을_저장하고_없는_게임의_실행_파일은_잊는다() {
+    fn 이_PC의_설정을_저장하고_없는_게임과_숙제의_실행_파일은_잊는다() {
         let (_folder, store) = Folder::new();
         let path = |id: &str| (id.to_owned(), format!(r"C:\{id}.exe"));
         let mut data = AppData {
-            games: vec![Game { id: "g".into(), ..Game::default() }],
+            games: vec![Game {
+                id: "g".into(),
+                tasks: vec![Task { id: "t".into(), ..Task::default() }],
+                ..Game::default()
+            }],
             mute_hotkey: true,
             opacity: 70,
             theme: crate::Theme::Light,
             language: Some(crate::Language::English),
             launch_paths: [path("g"), path("지운 게임")].into(),
+            task_launch_paths: [path("t"), path("g"), path("지운 숙제")].into(),
             ..AppData::default()
         };
         store.save(&mut data, None).unwrap();
-        assert_eq!(data.launch_paths, [path("g")].into());
+        assert_eq!((&data.launch_paths, &data.task_launch_paths), (&[path("g")].into(), &[path("t")].into()));
         assert_eq!(store.load_strict().unwrap().0, data);
         // 숙제를 못 읽게 되지 않도록 범위 밖의 값은 가까운 값으로 읽는다.
         for (written, read) in [(0, 60), (-5, 60), (85, 85), (3000, 100)] {
             fs::write(store.path(), format!(r#"{{"Games":[],"Opacity":{written}}}"#)).unwrap();
             assert_eq!(store.load_strict().unwrap().0.opacity, read);
         }
-        fs::write(store.path(), r#"{"Games":[],"LaunchPaths":{"g":"C:\\a.exe","g":"C:\\b.exe"}}"#).unwrap();
-        assert_eq!(store.load_strict().unwrap_err().to_string(), "'g' 필드가 중복되었습니다.");
+        for name in ["LaunchPaths", "TaskLaunchPaths"] {
+            let twice = format!(r#"{{"Games":[],"{name}":{{"g":"C:\\a.exe","g":"C:\\b.exe"}}}}"#);
+            fs::write(store.path(), twice).unwrap();
+            assert_eq!(store.load_strict().unwrap_err().to_string(), "'g' 필드가 중복되었습니다.");
+        }
     }
 
     #[test]

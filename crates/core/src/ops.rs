@@ -18,7 +18,7 @@ use crate::templates::Templates;
 use crate::time::{DAY, DateTime, HOUR, format_time, parse_time};
 use crate::{Invalid, invalid};
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 pub type Result<T> = std::result::Result<T, Invalid>;
 
@@ -428,6 +428,18 @@ pub fn validate_games(games: &[Game]) -> Result<()> {
     Ok(())
 }
 
+/// 실행할 파일을 적거나 지운다. 지금 이 PC에 있는 파일만 적는다.
+fn put_path(paths: &mut BTreeMap<String, String>, id: &str, path: Option<&str>) -> Result<()> {
+    match path {
+        None => drop(paths.remove(id)),
+        Some(path) => {
+            launch::find(path)?;
+            paths.insert(id.into(), launch::clean(path)?);
+        }
+    }
+    Ok(())
+}
+
 pub struct Homework<'a> {
     data: &'a mut AppData,
     templates: &'a Templates,
@@ -443,7 +455,8 @@ impl<'a> Homework<'a> {
     pub fn open_with(data: &'a mut AppData, templates: &'a Templates) -> Result<Self> {
         ensure_ids(&mut data.games, None);
         WidgetSettings::from(&*data).validate()?;
-        data.launch_paths.values().try_for_each(|path| launch::clean(path).map(drop))?;
+        let mut paths = data.launch_paths.values().chain(data.task_launch_paths.values());
+        paths.try_for_each(|path| launch::clean(path).map(drop))?;
         validate_games(&data.games)?;
         Ok(Self { data, templates })
     }
@@ -639,8 +652,9 @@ impl<'a> Homework<'a> {
 
     pub fn remove_game(&mut self, id: &str) -> Result<Game> {
         let index = self.game_index(id)?;
-        self.data.launch_paths.remove(id);
-        Ok(self.data.games.remove(index))
+        let game = self.data.games.remove(index);
+        self.data.prune_launch_paths();
+        Ok(game)
     }
 
     /// 이 PC에서 게임을 실행할 파일. 저장한 뒤에 지워졌을 수 있으므로 실행하기 전에 `launch::find`로 다시 본다.
@@ -651,14 +665,18 @@ impl<'a> Homework<'a> {
     /// 실행할 파일을 정하거나 None으로 지운다. 지금 있는 파일만 받는다.
     pub fn set_launch_path(&mut self, id: &str, path: Option<&str>) -> Result<()> {
         self.game_index(id)?;
-        match path {
-            None => drop(self.data.launch_paths.remove(id)),
-            Some(path) => {
-                launch::find(path)?;
-                self.data.launch_paths.insert(id.into(), launch::clean(path)?);
-            }
-        }
-        Ok(())
+        put_path(&mut self.data.launch_paths, id, path)
+    }
+
+    /// 이 PC에서 숙제를 대신 할 매크로. 게임의 실행 파일처럼 실행하기 전에 다시 확인한다.
+    pub fn task_launch_path(&self, id: &str) -> Option<&str> {
+        self.data.task_launch_paths.get(id).map(String::as_str)
+    }
+
+    /// 숙제의 매크로를 정하거나 None으로 지운다. 지금 있는 파일만 받는다.
+    pub fn set_task_launch_path(&mut self, id: &str, path: Option<&str>) -> Result<()> {
+        self.task_index(id)?;
+        put_path(&mut self.data.task_launch_paths, id, path)
     }
 
     pub fn move_game(&mut self, id: &str, index: i32) -> Result<()> {
@@ -789,12 +807,16 @@ impl<'a> Homework<'a> {
     pub fn remove_task(&mut self, id: &str) -> Result<Removed> {
         let (game, index) = self.task_index(id)?;
         let game = &mut self.data.games[game];
-        Ok(Removed { game_id: game.id.clone(), index, task: game.tasks.remove(index) })
+        let removed = Removed { game_id: game.id.clone(), index, task: game.tasks.remove(index) };
+        self.data.prune_launch_paths();
+        Ok(removed)
     }
 
     pub fn remove_ended(&mut self, game_id: Option<&str>, now: DateTime) -> Result<Vec<Removed>> {
         self.select(game_id, now)?;
-        Ok(take_ended(&mut self.data.games, game_id, now))
+        let removed = take_ended(&mut self.data.games, game_id, now);
+        self.data.prune_launch_paths();
+        Ok(removed)
     }
 
     /// 지운 숙제를 되살린다. 하나라도 넣을 수 없으면 모두 그대로 둔다. 지운 뒤에 게임의 시각이 바뀌었거나 같은 일정을
@@ -1262,6 +1284,38 @@ mod tests {
         assert!(ops.launch_path(&a).is_none() && data.launch_paths.is_empty());
         // 손으로 고친 파일의 위험한 경로는 받지 않는다.
         data.launch_paths.insert(b, r"\\server\share\a.exe".into());
+        assert!(Homework::open(&mut data).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn 매크로는_숙제와_따로_적고_함께_지운다() {
+        let program = launch::tests::Program::new("이성 소모.lnk");
+        let mut data = AppData::default();
+        let mut ops = Homework::open(&mut data).unwrap();
+        let game = ops.add_game(GameOptions::new("가")).unwrap().id.clone();
+        let mut add = |name: &str| {
+            let options = TaskOptions::new(name, TaskKind::Daily);
+            let id = ops.add_task(&game, options).unwrap().id.clone();
+            ops.set_task_launch_path(&id, Some(program.path())).unwrap();
+            id
+        };
+        let (a, b) = (add("하나"), add("둘"));
+        for wrong in [r"C:\없는 폴더\a.exe", r"\\server\share\a.exe", "cmd /c calc", r"C:\Windows\win.ini"] {
+            assert!(ops.set_task_launch_path(&a, Some(wrong)).is_err(), "{wrong}");
+        }
+        assert!(ops.set_task_launch_path(&game, Some(program.path())).is_err(), "게임 ID는 받지 않는다");
+        assert_eq!((ops.task_launch_path(&a), ops.launch_path(&game)), (Some(program.path()), None));
+        assert!(!crate::json::to_wire(&ops.games()).contains("lnk"));
+        ops.set_task_launch_path(&b, None).unwrap();
+        assert!(ops.task_launch_path(&b).is_none() && ops.task_launch_path(&a).is_some());
+        ops.remove_task(&a).unwrap();
+        assert!(ops.task_launch_path(&a).is_none());
+        // 게임을 지우면 그 숙제의 것도 지운다.
+        ops.set_task_launch_path(&b, Some(program.path())).unwrap();
+        ops.remove_game(&game).unwrap();
+        assert!(data.task_launch_paths.is_empty());
+        data.task_launch_paths.insert(b, r"\\server\share\a.exe".into());
         assert!(Homework::open(&mut data).is_err());
     }
 

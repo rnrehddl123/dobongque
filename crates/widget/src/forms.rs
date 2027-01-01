@@ -75,6 +75,9 @@ struct Opened<T, F> {
     form: Box<F>,
 }
 
+/// 덮어쓸지 물었을 때의 (현재 설정, 현재 실행 파일, 저장할 설정, 저장할 실행 파일).
+type Clash<T> = (T, Option<String>, T, Option<String>);
+
 /// 조작한 뒤에 창이 할 일.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
@@ -94,7 +97,7 @@ pub enum Outcome {
     },
     /// 아이콘으로 쓸 그림 파일을 고르게 한다.
     PickIcon,
-    /// 게임을 실행할 파일을 고르게 한다.
+    /// 게임을 실행하거나 숙제를 대신 할 파일을 고르게 한다.
     PickLaunch,
     Connect {
         url: String,
@@ -440,6 +443,28 @@ impl Sheet<'_> {
         (Area { h: content.min(room), ..view }, content)
     }
 
+    /// `row`에 고른 실행 파일의 이름과 바꾸는 버튼을 놓는다. 전체 경로는 설명으로 보인다.
+    fn program(&mut self, row: Area, path: Option<&str>, (pick, clear): (&'static str, &'static str)) {
+        let mut right = row.right();
+        let pick = (tr!("고르기…", "Choose…"), FormAction::PickLaunch, pick);
+        let clear = (tr!("지우기", "Clear"), FormAction::ClearLaunch, clear);
+        for (label, action, tip) in path.is_some().then_some(clear).into_iter().chain([pick]) {
+            let w = self.ui.button_width(label, 13.0, Style::Plain, 14.0);
+            right -= w;
+            self.ui.button(Area { x: right, w, ..row }, (label, 13.0), Style::Plain, form(action), tip);
+            right -= self.ui.px(6.0);
+        }
+        let name = Area { w: right - row.x, ..row };
+        let (text, color) = match path {
+            Some(path) => (path.rsplit('\\').next().unwrap_or(path), theme::text()),
+            None => (tr!("고르지 않음", "Not set"), theme::sub()),
+        };
+        self.ui.text(name, Align::Left, text, Font::new(13.0), color);
+        if let Some(path) = path {
+            self.ui.note(name, path.to_owned());
+        }
+    }
+
     /// 폭을 똑같이 나눈 알약들.
     fn choices(&mut self, labels: &[(&str, bool, FormAction)]) {
         let row = self.row(30.0);
@@ -482,9 +507,11 @@ pub struct TaskForm {
     note: String,
     optional: bool,
     source_key: Option<String>,
+    /// 이 PC에서 숙제를 대신 할 매크로. 숙제가 아니라 이 PC의 설정에 저장한다.
+    launch: Option<String>,
     opened: Option<Opened<Task, TaskForm>>,
-    /// 덮어쓸지 물었을 때의 (현재 설정, 저장할 설정). 둘 다 그대로일 때만 다음 저장에서 덮어쓴다.
-    warned: Option<(Task, Task)>,
+    /// 덮어쓸지 물었을 때의 (현재 설정과 매크로, 저장할 설정과 매크로). 모두 그대로일 때만 다음 저장에서 덮어쓴다.
+    warned: Option<Box<Clash<Task>>>,
     error: Option<String>,
 }
 
@@ -545,6 +572,7 @@ impl TaskForm {
             note: String::new(),
             optional: false,
             source_key: None,
+            launch: None,
             opened: None,
             warned: None,
             error: None,
@@ -590,10 +618,23 @@ impl TaskForm {
             note,
             optional: task.is_optional,
             source_key: task.source_key.clone(),
+            launch: state.task_launch_path(id).map(Into::into),
             ..Self::blank(info.game.id.clone(), task.kind)
         };
         let opened = Some(Opened { value: task.clone(), form: Box::new(form.clone()) });
         Some(Self { opened, ..form })
+    }
+
+    pub fn launch(&self) -> Option<&str> {
+        self.launch.as_deref()
+    }
+
+    /// 고른 매크로. 쓸 수 없으면 그 이유다.
+    pub fn picked_launch(&mut self, path: Result<String, String>) {
+        match path {
+            Ok(path) => (self.launch, self.error) = (Some(path), None),
+            Err(error) => self.error = Some(error),
+        }
     }
 
     #[cfg(test)]
@@ -837,6 +878,8 @@ impl TaskForm {
                 self.error = None;
             }
             FormAction::ToggleOptional => self.optional = !self.optional,
+            FormAction::PickLaunch => return Outcome::PickLaunch,
+            FormAction::ClearLaunch => self.launch = None,
             FormAction::OpenUrl => {
                 let url = self.url.trim();
                 if Address::parse(url).is_some() {
@@ -968,15 +1011,21 @@ impl TaskForm {
                     return Outcome::Close;
                 };
                 let mut task = now.clone();
-                let clash = self.merge(game, state.now, mine, &mut task);
+                let launch = state.task_launch_path(id).map(str::to_owned);
+                let launch_clash = self.opened.as_ref().is_some_and(|opened| {
+                    let opened = &opened.form.launch;
+                    *opened != self.launch && *opened != launch && launch != self.launch
+                });
+                let clash = self.merge(game, state.now, mine, &mut task) || launch_clash;
                 if task.kind == TaskKind::Season {
                     task.cutoff_minutes = None;
                 }
                 // 횟수는 이 창에서 바꾸지 않으므로 체크한 것은 다른 편집으로 보지 않는다.
                 let now = Task { count: 0, counted_at: None, done_at: None, ..now };
                 let proposed = Task { count: 0, counted_at: None, done_at: None, ..task.clone() };
-                if clash && self.warned.as_ref() != Some(&(now.clone(), proposed.clone())) {
-                    (self.warned, self.error) = (Some((now, proposed)), Some(clashed()));
+                let mark = Box::new((now, launch, proposed, self.launch.clone()));
+                if clash && self.warned.as_ref() != Some(&mark) {
+                    (self.warned, self.error) = (Some(mark), Some(clashed()));
                     return Outcome::Stay;
                 }
                 task
@@ -987,12 +1036,18 @@ impl TaskForm {
             return self.fail(Field::EndTime, reversed());
         }
         let saved = match &self.id {
-            Some(id) => state.update_task(id, |old| *old = task),
+            Some(id) => state.update_task(id, |old| *old = task).then(|| id.clone()),
             None => state.add_task(&self.game, task),
         };
-        if !saved {
+        let Some(id) = saved else {
             state.say(gone(), false);
-        } else if self.event {
+            return Outcome::Close;
+        };
+        // 창에서 바꾸지 않았으면 그 사이 명령줄에서 정한 것을 둔다.
+        if self.opened.as_ref().is_none_or(|opened| opened.form.launch != self.launch) {
+            state.set_task_launch_path(&id, self.launch.as_deref());
+        }
+        if self.event {
             // 추가한 일정이 바로 보이게 한다.
             if state.calendar_game().is_some_and(|id| id != self.game) {
                 state.show_all_events();
@@ -1022,9 +1077,13 @@ impl TaskForm {
         sheet.label(if self.event { tr!("이벤트 이름", "Event name") } else { tr!("숙제 이름", "Task name") });
         sheet.field(Field::Name, &self.name, &self.hint(Field::Name, game));
 
-        // 스크롤하지 않는 창이라 낮은 화면에도 들어가게 간격을 좁힌다. 시즌은 적을 것이 더 많아 노트 칸도 줄인다.
+        // 스크롤하지 않는 창이라 낮은 화면에도 들어가게 간격을 좁힌다. 시즌은 적을 것이 더 많아 더 좁히고 노트 칸도 줄인다.
         let season = self.kind == TaskKind::Season;
-        let gap = 10.0;
+        let gap = match (self.event, season) {
+            (true, _) => 10.0,
+            (false, true) => 5.0,
+            (false, false) => 7.0,
+        };
         if !self.event {
             sheet.gap(gap);
             sheet.label(tr!("주기", "Repeats"));
@@ -1052,12 +1111,17 @@ impl TaskForm {
             let hint = self.hint(Field::Url, game);
             sheet.address(tr!("공지 주소", "Notice link"), (Field::Url, &self.url, &hint), FormAction::OpenUrl);
         }
-        sheet.gap(if season { 6.0 } else { gap });
+        sheet.gap(if season { gap.min(6.0) } else { gap });
         let hint = self.hint(Field::Video, game);
         sheet.address(tr!("영상 링크", "Video link"), (Field::Video, &self.video, &hint), FormAction::OpenVideo);
         sheet.gap(gap);
-        self.draw_note(game, if season { 53.0 } else { 61.0 }, sheet);
-        sheet.gap(10.0);
+        self.draw_note(game, if season && !self.event { 51.0 } else { 53.0 }, sheet);
+        sheet.gap(6.0);
+        // 달력에서 넣는 이벤트는 게임도 골라야 해서 자리가 없다. 넣은 뒤에 고치면서 정할 수 있다.
+        if !self.event {
+            self.draw_launch(sheet);
+            sheet.gap(6.0);
+        }
         sheet.check(
             self.optional,
             tr!("부가 숙제로 넣기 (진행률과 알림에서 제외)", "Optional task (not counted in progress or alerts)"),
@@ -1103,6 +1167,21 @@ impl TaskForm {
         }
         let area = sheet.row(height);
         sheet.ui.text_box(area, &self.note, &self.hint(Field::Note, game), typed(Field::Note));
+    }
+
+    /// 숙제를 대신 할 매크로. 높이를 아끼려고 한 줄에 모두 놓는다.
+    fn draw_launch(&self, sheet: &mut Sheet) {
+        let (row, gap, font) = (sheet.row(27.0), sheet.ui.px(10.0), Font::new(13.0));
+        let label = tr!("매크로 (선택)", "Macro (optional)");
+        let x = row.x + sheet.ui.text(row, Align::Left, label, font, theme::sub()) + gap;
+        let tips = (
+            tr!(
+                "숙제를 대신 할 .exe나 바로 가기(.lnk). 숙제 줄에 실행 버튼이 생기고, 성공하면 완료로 적어요. 이 PC에만 저장해요",
+                "An .exe or shortcut (.lnk) that does this task. Adds a run button and checks the task on success. Saved on this PC only"
+            ),
+            tr!("실행 버튼을 없애기. 파일은 그대로예요", "Remove the run button. The file isn't touched"),
+        );
+        sheet.program(Area { x, w: row.right() - x, ..row }, self.launch(), tips);
     }
 
     /// 넣을 게임을 아이콘으로 고른다.
@@ -1263,7 +1342,7 @@ pub struct GameForm {
     launch: Option<String>,
     opened: Option<Opened<Game, GameForm>>,
     /// 덮어쓸지 물었을 때의 (현재 설정, 현재 실행 경로, 저장할 설정, 저장할 실행 경로).
-    warned: Option<(Game, Option<String>, Game, Option<String>)>,
+    warned: Option<Box<Clash<Game>>>,
     error: Option<String>,
 }
 
@@ -1487,7 +1566,7 @@ impl GameForm {
             icon: game.icon.clone(),
             ..Game::default()
         };
-        let mark = (seen, current_launch, proposed, self.launch.clone());
+        let mark = Box::new((seen, current_launch, proposed, self.launch.clone()));
         if clash && self.warned.as_ref() != Some(&mark) {
             (self.warned, self.error) = (Some(mark), Some(clashed()));
             return Outcome::Stay;
@@ -1607,35 +1686,14 @@ impl GameForm {
     fn draw_launch(&self, sheet: &mut Sheet) {
         sheet.label(tr!("실행 파일 (선택, 이 PC에만 저장)", "Program (optional, saved on this PC only)"));
         let row = sheet.row(31.3);
-        let mut right = row.right();
-        let pick = (
-            tr!("고르기…", "Choose…"),
-            FormAction::PickLaunch,
+        let tips = (
             tr!(
                 "게임의 .exe나 바로 가기(.lnk). 정해 두면 카드에 실행 버튼이 생겨요",
                 "The game's .exe or shortcut (.lnk). Adds a launch button to the card"
             ),
-        );
-        let clear = (
-            tr!("지우기", "Clear"),
-            FormAction::ClearLaunch,
             tr!("실행 버튼을 없애기. 파일은 그대로예요", "Remove the launch button. The file isn't touched"),
         );
-        for (label, action, tip) in self.launch.is_some().then_some(clear).into_iter().chain([pick]) {
-            let w = sheet.ui.button_width(label, 13.0, Style::Plain, 14.0);
-            right -= w;
-            sheet.ui.button(Area { x: right, w, ..row }, (label, 13.0), Style::Plain, form(action), tip);
-            right -= sheet.ui.px(6.0);
-        }
-        let name = Area { w: right - row.x, ..row };
-        let (text, color) = match &self.launch {
-            Some(path) => (path.rsplit('\\').next().unwrap_or(path), theme::text()),
-            None => (tr!("고르지 않음", "Not set"), theme::sub()),
-        };
-        sheet.ui.text(name, Align::Left, text, Font::new(13.0), color);
-        if let Some(path) = &self.launch {
-            sheet.ui.note(name, path.clone());
-        }
+        sheet.program(row, self.launch(), tips);
     }
 }
 
@@ -2580,6 +2638,10 @@ mod tests {
         .unwrap_or("")
     }
 
+    fn edit_task(state: &State, id: &str) -> Form {
+        Form::Task(TaskForm::edit(state, id).unwrap())
+    }
+
     fn last(state: &State, game: &str) -> Task {
         state.game(game).unwrap().tasks.last().unwrap().clone()
     }
@@ -2818,6 +2880,50 @@ mod tests {
         Form::Game(form).act(&FormAction::Submit, &mut state);
         assert_eq!(state.launch_path(&state.selected), Some(r"C:\b.lnk"));
     }
+
+    #[test]
+    fn 숙제마다_매크로를_정한다() {
+        let mut state = state();
+        let look = Look { scale: 1.0, max_height: 900, ..Look::default() };
+        let clear = Action::Form(FormAction::ClearLaunch);
+        let mut form = edit_task(&state, "t");
+        assert!(form.draw(&state, &look, &mut tools()).place(&clear).is_none());
+        assert_eq!(form.act(&FormAction::PickLaunch, &mut state), Outcome::PickLaunch);
+        let pick = |form: &mut Form, path: Result<&str, &str>| {
+            let Form::Task(picking) = form else { unreachable!() };
+            picking.picked_launch(path.map(Into::into).map_err(Into::into));
+        };
+        pick(&mut form, Ok(r"C:\매크로\보스.lnk"));
+        pick(&mut form, Err("고를 수 없어요"));
+        assert_eq!(error(&form), "고를 수 없어요");
+        let frame = form.draw(&state, &look, &mut tools());
+        assert!(frame.place(&clear).is_some() && frame.spots.iter().any(|spot| spot.tip == r"C:\매크로\보스.lnk"));
+        // 저장할 때 들어가고, 숙제에는 적지 않는다.
+        assert_eq!(state.task_launch_path("t"), None);
+        assert_eq!(form.act(&FormAction::Submit, &mut state), Outcome::Close);
+        assert_eq!(state.task_launch_path("t"), Some(r"C:\매크로\보스.lnk"));
+        assert!(!dobongque_core::json::to_wire(&state.data.games).contains("lnk"));
+
+        // 창을 연 사이 명령줄에서 바꿨으면 그대로 두고, 창에서도 바꿨으면 한 번 묻는다.
+        let mut same = edit_task(&state, "t");
+        let mut other = edit_task(&state, "t");
+        state.set_task_launch_path("t", Some(r"C:\b.lnk"));
+        same.act(&FormAction::Submit, &mut state);
+        assert_eq!(state.task_launch_path("t"), Some(r"C:\b.lnk"));
+        other.act(&FormAction::ClearLaunch, &mut state);
+        assert_eq!(other.act(&FormAction::Submit, &mut state), Outcome::Stay);
+        assert_eq!((error(&other), state.task_launch_path("t")), (&*clashed(), Some(r"C:\b.lnk")));
+        assert_eq!(other.act(&FormAction::Submit, &mut state), Outcome::Close);
+        assert!(state.data.task_launch_paths.is_empty());
+
+        // 새 숙제에도 바로 정할 수 있다.
+        let mut form = Form::Task(TaskForm::add("b"));
+        write(&mut form, &[(Field::Name, "새 숙제")]);
+        pick(&mut form, Ok(r"C:\c.lnk"));
+        form.act(&FormAction::Submit, &mut state);
+        assert_eq!(state.task_launch_path(&last(&state, "b").id), Some(r"C:\c.lnk"));
+    }
+
     #[test]
     fn 템플릿에서_숙제를_골라_추가한다() {
         let mut state = state();
@@ -3265,7 +3371,7 @@ mod tests {
         let (mut state, mut tools) = (state(), tools());
         let forms = [
             Form::Task(TaskForm::add("a")),
-            Form::Task(TaskForm::edit(&state, "t").unwrap()),
+            Form::Task(TaskForm { launch: Some(r"C:\매크로.lnk".into()), ..TaskForm::edit(&state, "t").unwrap() }),
             Form::Task(TaskForm::event(&state)),
             Form::Game(GameForm { launch: Some(r"C:\게임.exe".into()), ..GameForm::edit(&state, "a").unwrap() }),
             Form::Presets(PresetForm::new(&state)),

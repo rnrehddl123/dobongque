@@ -6,6 +6,7 @@ use crate::action::{Action, Menu};
 use crate::calendar::{self, Bar, MAX_LANES, Week};
 use crate::canvas::{Area, Color, Paint};
 use crate::info::{self, Due, GameInfo, Section, TaskInfo, Today};
+use crate::macros::Phase;
 use crate::state::{Panel, State, SyncState};
 use crate::strip::Tabs;
 use crate::text::Font;
@@ -14,6 +15,7 @@ use crate::ui::{Align, Frame, STEPPER_HEIGHT, Stepper, Style, Tools, Ui};
 use dobongque_core::input::MAX_TARGET;
 use dobongque_core::stamina::{self, Stamina};
 use dobongque_core::{DateTime, Game, TaskKind};
+use std::borrow::Cow;
 
 pub const WIDTH: f32 = 396.0;
 /// 그림자가 번지는 바깥 여백
@@ -97,9 +99,14 @@ impl<'a> View<'a> {
             y = tabs.area.bottom() + self.ui.px(8.0);
         }
         let toast = if self.state.toast.is_some() { self.ui.px(34.0) + self.ui.px(10.0) } else { 0 };
-        let room = (look.max_height - y - toast - edge).max(self.ui.px(60.0));
+        let running = if self.state.macros.running().is_some() { self.ui.px(30.0) + self.ui.px(8.0) } else { 0 };
+        let room = (look.max_height - y - running - toast - edge).max(self.ui.px(60.0));
         let (view, content) = self.panel(look, Area::new(x, y, inner, room));
         y = view.bottom();
+        if running > 0 {
+            self.macro_line(x, y, inner);
+            y += running;
+        }
         if toast > 0 {
             self.toast(x, y, inner);
             y += toast;
@@ -457,13 +464,16 @@ impl<'a> View<'a> {
     }
 
     /// 오른쪽 끝부터 기호 버튼을 놓고 남은 자리의 끝을 돌려준다.
-    fn buttons(&mut self, area: Area, side: f32, buttons: &[(&str, f32, Action, &'static str)]) -> i32 {
+    fn buttons<T>(&mut self, area: Area, side: f32, buttons: &[(&str, f32, Action, T)]) -> i32
+    where
+        T: Clone + Into<Cow<'static, str>>,
+    {
         let (w, h) = (self.ui.px(side), self.ui.px(26.0));
         let mut x = area.right();
         for (glyph, size, action, tip) in buttons {
             x -= w;
             let at = Area::new(x, area.y, w, area.h).center(w, h);
-            self.ui.icon_button(at, (glyph, *size), theme::sub(), action.clone(), *tip);
+            self.ui.icon_button(at, (glyph, *size), theme::sub(), action.clone(), tip.clone());
         }
         x
     }
@@ -538,21 +548,43 @@ impl<'a> View<'a> {
                 ],
             )
         } else {
-            let mut buttons = vec![(
+            let mut buttons: Vec<(_, _, _, Cow<_>)> = vec![(
                 "\u{E712}",
                 12.0,
                 Action::OpenGameMenu(id.clone()),
-                tr!("모두 완료 / 해제 / 되돌리기", "Complete all / uncheck / undo"),
+                tr!("모두 완료 / 해제 / 되돌리기", "Complete all / uncheck / undo").into(),
             )];
             if state.positions() > 1 {
-                buttons.push(("\u{E76C}", 10.0, Action::Turn(1), tr!("다음 게임 (→)", "Next game (→)")));
-                buttons.push(("\u{E76B}", 10.0, Action::Turn(-1), tr!("이전 게임 (←)", "Previous game (←)")));
+                buttons.push(("\u{E76C}", 10.0, Action::Turn(1), tr!("다음 게임 (→)", "Next game (→)").into()));
+                buttons.push(("\u{E76B}", 10.0, Action::Turn(-1), tr!("이전 게임 (←)", "Previous game (←)").into()));
             }
             if state.launch_path(id).is_some() {
-                buttons.push(("\u{E7FC}", 13.0, Action::LaunchGame(id.clone()), tr!("게임 실행", "Launch game")));
+                let tip = tr!("게임 실행", "Launch game").into();
+                buttons.push(("\u{E7FC}", 13.0, Action::LaunchGame(id.clone()), tip));
+            }
+            if state.has_macros(id) {
+                let tip = match state.macros_left(id).len() {
+                    0 => tr!(
+                        "매크로 일괄 실행\n매크로로 할 숙제가 남아 있지 않아요",
+                        "Run macros\nNo macro tasks left to do"
+                    )
+                    .into(),
+                    left => trf!(
+                        "매크로 일괄 실행 · 남은 {left}개\n안 한 숙제만 위에서부터 하나씩 돌려요",
+                        "Run macros · {left} left\nRuns unfinished tasks one by one from the top"
+                    )
+                    .into(),
+                };
+                buttons.push(("\u{E945}", 13.0, Action::RunGame(id.clone()), tip));
             }
             let right = self.buttons(head, 22.0, &buttons);
-            self.progress_pill(head, right, &info.progress_text(), info.is_today_done())
+            // 버튼이 다 있으면 이름과 남은 시간이 잘리므로 "오늘"을 빼고 수만 적는다.
+            let text = if buttons.len() > 4 && info.today > 0 {
+                format!("{}/{}", info.today_done, info.today)
+            } else {
+                info.progress_text()
+            };
+            self.progress_pill(head, right, &text, info.is_today_done())
         };
         self.title(icon.right() + self.ui.px(10.0), head.y, right, &info.game.name, &info.reset_text());
         let mut y = self.card_progress(x, head.bottom(), w, info.progress(), info.is_today_done());
@@ -982,7 +1014,12 @@ impl<'a> View<'a> {
         if self.state.editing {
             room -= ui.px(GRIP) + 3 * ui.px(EDIT_BUTTON);
         } else {
-            let icons = task.task.note.is_some() as i32 + task.task.video.is_some() as i32;
+            let has = [
+                task.task.note.is_some(),
+                task.task.video.is_some(),
+                self.state.task_launch_path(&task.task.id).is_some(),
+            ];
+            let icons = has.into_iter().filter(|has| *has).count() as i32;
             room -= icons * (ui.px(22.0) + ui.px(4.0));
         }
         if task.is_counter() {
@@ -1004,10 +1041,45 @@ impl<'a> View<'a> {
         Area::new(left, row.y + self.ui.px(top), row.right() - self.ui.px(6.0) - left, self.ui.px(h))
     }
 
-    /// 이름 줄 오른쪽에 두는 영상과 노트 아이콘. 있는 것만 그리고 쓴 폭을 돌려준다.
+    /// 이름 줄 오른쪽에 두는 영상, 노트, 매크로 아이콘. 있는 것만 그리고 쓴 폭을 돌려준다.
     fn side_buttons(&mut self, task: &TaskInfo, line: Area) -> i32 {
         let id = &task.task.id;
-        // 오른쪽 끝부터 놓으므로 노트가 먼저다.
+        // 오른쪽 끝부터 놓으므로 매크로가 먼저다. 노트가 있는 줄과 없는 줄에서도 같은 자리에 온다.
+        let (w, h) = (self.ui.px(22.0), self.ui.px(20.0));
+        let run = self.state.task_launch_path(id).map(|path| {
+            // 마우스를 올리면 누르면 할 일을 보여 준다.
+            let hot = self.ui.hot(Area { x: line.right() - w, w, ..line }.center(w, h));
+            let stop = Action::StopTask(id.clone());
+            // 멈추는 중에도 자리를 지킨다. 빼면 같은 자리를 다시 눌렀을 때 숙제가 체크된다.
+            match self.state.macros.phase(id) {
+                Phase::Idle => {
+                    let file = path.rsplit('\\').next().unwrap_or(path);
+                    let tip = trf!(
+                        "매크로 실행 · {file}\n성공하면 완료로 적어요",
+                        "Run macro · {file}\nChecks the task on success"
+                    );
+                    ("\u{E945}", theme::accent(), Action::RunTask(id.clone()), tip)
+                }
+                Phase::Waiting(place) => {
+                    let tip = trf!(
+                        "매크로 차례를 기다려요 ({place}번째)\n누르면 대기 취소",
+                        "Macro is waiting (no. {place})\nClick to remove it from the queue"
+                    );
+                    (if hot { "\u{E711}" } else { "\u{E823}" }, theme::sub(), stop, tip)
+                }
+                Phase::Running => {
+                    let tip = tr!(
+                        "매크로가 돌고 있어요. 끝나면 완료로 적어요\n누르면 중지",
+                        "The macro is running. Checks the task when done\nClick to stop"
+                    );
+                    (if hot { "\u{E71A}" } else { "\u{E895}" }, theme::soon(), stop, tip.into())
+                }
+                Phase::Stopping => {
+                    let tip = tr!("매크로를 중지하고 있어요", "Stopping the macro");
+                    ("\u{E71A}", theme::sub(), stop, tip.into())
+                }
+            }
+        });
         let note = task.task.note.is_some().then(|| {
             let (glyph, color) = match task.note_links().first() {
                 Some(link) if link.youtube => ("\u{E768}", theme::accent()),
@@ -1018,9 +1090,8 @@ impl<'a> View<'a> {
         });
         let video = task.task.video.is_some();
         let video = video.then(|| ("\u{E768}", theme::accent(), Action::OpenVideo(id.clone()), task.video_tip()));
-        let (w, h) = (self.ui.px(22.0), self.ui.px(20.0));
         let mut used = 0;
-        for (glyph, color, action, tip) in note.into_iter().chain(video) {
+        for (glyph, color, action, tip) in run.into_iter().chain(note).chain(video) {
             let area = Area { x: line.right() - used - w, w, ..line }.center(w, h);
             self.ui.icon_button(area, (glyph, 11.0), color, action, tip);
             used += w + self.ui.px(4.0);
@@ -1569,7 +1640,59 @@ impl<'a> View<'a> {
         ui.spot(area, Action::EditTask(id.clone()), trf!("{}\n누르면 수정", "{}\nClick to edit", bar.task.event_tip()));
     }
 
-    // ───── 알림 줄 ─────
+    // ───── 매크로와 알림 줄 ─────
+
+    /// 돌고 있는 매크로와 모두 멈추는 버튼. 본문이 움직이지 않게 아래에 두고 접어도 보인다.
+    fn macro_line(&mut self, x: i32, y: i32, w: i32) {
+        let macros = &self.state.macros;
+        let Some((id, index, total)) = macros.running() else { return };
+        // 도는 동안 지운 숙제도 멈출 수는 있어야 한다.
+        let info = self.state.task(id);
+        let name = info.as_ref().map_or(tr!("지운 숙제", "Deleted task"), |info| &info.task.name);
+        let stopping = macros.phase(id) == Phase::Stopping;
+        let text = if stopping {
+            trf!("중지하는 중: {name}", "Stopping: {name}")
+        } else {
+            trf!("실행 중: {name}", "Running: {name}")
+        };
+        let count = if total > 1 && !stopping { format!(" ({index}/{total})") } else { String::new() };
+        let mut tip = info.as_ref().map_or(String::new(), |info| format!("{} · {name}", info.game.name));
+        let next: Vec<_> = macros.waiting().filter_map(|id| self.state.task(id)).collect();
+        if !next.is_empty() {
+            tip += tr!("\n다음 차례:", "\nUp next:");
+            for info in next.iter().take(8) {
+                tip += &format!("\n· {}", info.task.name);
+            }
+            if next.len() > 8 {
+                tip += &trf!("\n외 {}개", "\n+{} more", next.len() - 8);
+            }
+        }
+        let ui = &mut self.ui;
+        let pad = ui.px(10.0);
+        let area = Area::new(x + pad, y, w - 2 * pad, ui.px(30.0));
+        ui.fill(area, 9.0, theme::soon().with_alpha(0x22));
+        ui.spot(area, Action::ShowMacro, tip);
+        let icon = Area { x: area.x + ui.px(8.0), w: ui.px(18.0), ..area };
+        ui.glyph(icon, "\u{E895}", 11.0, theme::soon());
+        let mut right = area.right() - ui.px(6.0);
+        if !stopping {
+            let label = tr!("중지", "Stop");
+            let w = ui.button_width(label, 12.0, Style::Link, 12.0);
+            right = area.right() - w;
+            let tip = if total > index {
+                tr!("모두 중지하고 기다리는 것도 취소", "Stop and clear the queue")
+            } else {
+                tr!("매크로 중지", "Stop macro")
+            };
+            ui.button(Area { x: right, w, ..area }, (label, 12.0), Style::Link, Action::StopMacros, tip);
+        }
+        // 이름이 길면 이름만 줄이고 몇 번째인지는 남긴다.
+        let (left, font) = (icon.right() + ui.px(5.0), Font::new(12.0));
+        let room = right - left - ui.measure(&count, font);
+        let used = ui.text(Area { x: left, w: room, ..area }, Align::Left, &text, font, theme::text());
+        let rest = Area { x: left + used, w: right - left - used, ..area };
+        ui.text(rest, Align::Left, &count, font, theme::sub());
+    }
 
     /// 방금 한 일을 알리는 줄. 잠깐 보였다가 사라지고, 누르면 바로 사라진다.
     fn toast(&mut self, x: i32, y: i32, w: i32) {
@@ -1585,13 +1708,22 @@ impl<'a> View<'a> {
             right -= w;
             ui.button(Area { x: right, w, ..area }, (tr!("되돌리기", "Undo"), 12.0), Style::Link, Action::Undo, "");
         }
+        if let Some(log) = &toast.log {
+            let label = tr!("로그 열기", "Open log");
+            let w = ui.button_width(label, 12.0, Style::Link, 12.0);
+            right -= w;
+            ui.button(Area { x: right, w, ..area }, (label, 12.0), Style::Link, Action::OpenLog(log.clone()), "");
+        }
         let left = area.x + ui.px(12.0);
-        let line = Area { x: left, w: right - left, ..area };
-        ui.text(line, Align::Left, &toast.text, Font::new(12.0), theme::text());
+        let (line, font) = (Area { x: left, w: right - left, ..area }, Font::new(12.0));
+        ui.text(line, Align::Left, &toast.text, font, theme::text());
+        if ui.is_cut(&toast.text, font, line.w) {
+            ui.note(line, toast.text.clone());
+        }
     }
 }
 
-type Button = (&'static str, Color, Action, std::borrow::Cow<'static, str>);
+type Button = (&'static str, Color, Action, Cow<'static, str>);
 
 /// 켜고 끄는 제목 줄 버튼. 켜져 있으면 강조색이다.
 fn on(on: bool, glyph: &'static str, action: Action, tip: &'static str) -> Button {

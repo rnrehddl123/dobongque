@@ -113,6 +113,18 @@ try {
         Assert-HomeworkError "game-add --name x --launch `"$program`""
         Assert-HomeworkResult (!(Invoke-Homework game-edit --game $g --launch none).result.launch) '실행 파일 지우기'
         Assert-HomeworkResult ((Invoke-Homework game-edit --game $g --launch $program).saved) '실행 파일 다시 정하기'
+        # 숙제마다 정하는 매크로도 같은 규칙이다.
+        $macro = (Invoke-Homework task-edit --task $t --launch $program).result
+        Assert-HomeworkResult ($macro.launch -ceq $program -and $macro.id -ceq $t) '숙제 매크로 정하기'
+        $shown = @((Invoke-Homework show).result.games[1].tasks)
+        Assert-HomeworkResult (($shown | Where-Object id -eq $t).launch -ceq $program -and
+            !($shown | Where-Object id -eq $u).launch) '숙제 매크로 조회'
+        foreach ($wrong in @('notepad.exe', '\\localhost\C$\Windows\notepad.exe', "$file", 'C:\no\such\macro.lnk', 'C:\Windows\notepad.exe /p')) {
+            Assert-HomeworkError "task-edit --task $t --launch `"$wrong`""
+        }
+        Assert-HomeworkError "task-add --game $g --name x --launch `"$program`""
+        Assert-HomeworkResult (!(Invoke-Homework task-edit --task $t --launch none).result.launch) '숙제 매크로 지우기'
+        foreach ($id in @($t, $u)) { [void](Invoke-Homework task-edit --task $id --launch $program) }
     }
     finally { [IO.File]::Delete($program) }
     $important = (Invoke-Homework mark --game $galaxy --done false --important-only).result
@@ -252,6 +264,8 @@ try {
     Assert-HomeworkError 'events --month 2026-13'
 
     Assert-HomeworkResult ((Invoke-Homework task-remove --task $u).result.id -eq $u) '숙제 삭제'
+    $paths = ([IO.File]::ReadAllText($file) | ConvertFrom-Json).TaskLaunchPaths
+    Assert-HomeworkResult ($paths.$t -and !$paths.$u) '지운 숙제의 매크로'
     Assert-HomeworkResult ((Invoke-Homework game-remove --game $g).result.id -eq $g) '게임 삭제'
     Assert-HomeworkResult ((Invoke-Homework show).result.games.Count -eq 2) '삭제 저장'
     Assert-HomeworkResult (![IO.File]::ReadAllText($file).Contains('LaunchPaths')) '지운 게임의 실행 파일'

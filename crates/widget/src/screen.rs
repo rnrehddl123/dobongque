@@ -37,6 +37,12 @@ pub enum Request {
     OpenUrl(String),
     /// 게임의 실행 파일을 연다.
     Launch(Id),
+    /// 게임의 남은 매크로를 모두, 또는 숙제의 매크로를 돌리거나 멈춘다.
+    RunGame(Id),
+    RunTask(Id),
+    StopTask(Id),
+    StopMacros,
+    OpenLog(String),
     /// 메뉴를 이 자리의 아래에 연다.
     OpenMenu(Menu, Area),
     /// 이 칸 위에 입력 칸을 얹는다.
@@ -387,7 +393,7 @@ impl Screen {
                 | Action::ToggleEditing
                 | Action::ToggleCompact
                 | Action::HideWindow => 0,
-                Action::Undo => 2,
+                Action::Undo | Action::OpenLog(_) | Action::ShowMacro | Action::StopMacros => 2,
                 _ => 1,
             };
             (region, spot.whole.y, spot.whole.x)
@@ -562,6 +568,15 @@ impl Screen {
                 let url = state.task(&id).and_then(|t| t.task.video.clone());
                 self.requests.extend(url.map(Request::OpenUrl));
             }
+            Action::RunGame(id) => self.requests.push(Request::RunGame(id)),
+            Action::RunTask(id) => self.requests.push(Request::RunTask(id)),
+            Action::StopTask(id) => self.requests.push(Request::StopTask(id)),
+            Action::StopMacros => self.requests.push(Request::StopMacros),
+            Action::OpenLog(path) => self.requests.push(Request::OpenLog(path)),
+            Action::ShowMacro => {
+                let game = state.macros.running().and_then(|(id, ..)| Some(state.task(id)?.game.id.clone()));
+                game.into_iter().for_each(|id| self.go(None, |state| state.show_game(&id)));
+            }
             Action::OpenLink(url) => self.requests.push(Request::OpenUrl(url)),
             Action::Update => self.requests.push(Request::Update),
             Action::OpenNote(id) => {
@@ -681,6 +696,7 @@ mod tests {
     use crate::action::FormAction;
     use crate::canvas::{Paint, Shape};
     use crate::forms::Outcome;
+    use crate::macros::{End, Report};
     use crate::theme;
     use crate::ui::tests::tools;
     use dobongque_core::ops::TaskOptions;
@@ -1604,6 +1620,72 @@ mod tests {
         // 편집 중에는 게임 설정과 삭제만 둔다.
         hand.click(Action::ToggleEditing);
         assert!(hand.screen.frame.place(&launch).is_none());
+    }
+
+    #[test]
+    fn 매크로를_정한_숙제만_실행_버튼이_있다() {
+        let mut hand = Hand::new(1);
+        let run = Action::RunTask(id("보스"));
+        assert!(hand.screen.frame.place(&run).is_none());
+        hand.screen.state.set_task_launch_path("보스", Some(r"C:\보스.lnk"));
+        hand.screen.redraw();
+        hand.draw();
+        // 버튼은 매크로만 돌리고, 줄의 나머지는 그대로 체크한다.
+        assert_eq!(hand.click(run.clone()), [Request::RunTask(id("보스"))]);
+        assert_eq!(hand.count("보스"), 0);
+        assert!(hand.click(Action::Check(id("보스"))).is_empty() && hand.count("보스") == 1);
+        // 도는 동안에는 같은 자리가 중지로 바뀐다. 그 아래의 체크는 눌리지 않는다.
+        let place = hand.screen.frame.place(&run);
+        let stop = Action::StopTask(id("보스"));
+        let number = hand.screen.state.start_macro("보스").unwrap();
+        hand.screen.redraw();
+        hand.draw();
+        assert!(hand.screen.frame.place(&run).is_none() && hand.screen.frame.place(&stop) == place);
+        assert_eq!(hand.click(stop.clone()), [Request::StopTask(id("보스"))]);
+        hand.screen.state.stop_macro("보스");
+        hand.screen.redraw();
+        hand.draw();
+        assert!(hand.screen.frame.place(&stop) == place && hand.count("보스") == 1, "멈추는 중에도 자리를 지킨다");
+        hand.screen.state.macro_ended(number, End::Unknown, Report::default());
+        hand.click(Action::ToggleEditing);
+        assert!(hand.screen.frame.place(&run).is_none());
+    }
+
+    #[test]
+    fn 게임의_매크로를_모두_돌리고_아래_줄에서_멈춘다() {
+        let mut hand = Hand::new(1);
+        let all = Action::RunGame(id("a"));
+        assert!(hand.screen.frame.place(&all).is_none());
+        for task in ["일일0", "보스"] {
+            hand.screen.state.set_task_launch_path(task, Some(r"C:\매크로.lnk"));
+        }
+        hand.screen.redraw();
+        hand.draw();
+        assert_eq!(hand.click(all), [Request::RunGame(id("a"))]);
+        let (before, view) = (hand.screen.frame.h, hand.screen.frame.view);
+        hand.screen.state.queue_game("a");
+        hand.screen.state.toast = None;
+        hand.screen.state.next_macro().unwrap();
+        hand.screen.redraw();
+        hand.draw();
+        // 본문은 그대로 두고 그 아래에 줄이 생긴다. 접거나 다른 게임을 보아도 남는다.
+        assert!(hand.screen.frame.h == before + 38 && hand.screen.frame.view == view);
+        let tip =
+            hand.screen.frame.spots.iter().find(|spot| spot.action == Some(Action::ShowMacro)).unwrap().tip.clone();
+        assert!(tip.contains("a · 일일0") && tip.contains("보스"), "{tip}");
+        assert!(hand.screen.frame.place(&Action::StopTask(id("보스"))).is_some(), "차례에서 뺄 수 있다");
+        hand.click(Action::ShowGame(id("b")));
+        hand.click(Action::ToggleCompact);
+        assert_eq!(hand.click(Action::StopMacros), [Request::StopMacros]);
+        hand.click(Action::ShowMacro);
+        assert!(hand.screen.state.selected == "a" && hand.screen.state.panel() == Panel::Game);
+        // 실패한 알림에는 로그를 여는 버튼이 붙는다.
+        hand.screen.state.say_with_log("실패".repeat(40), Some(r"C:\a.log".into()));
+        hand.screen.redraw();
+        hand.draw();
+        let (x, y) = hand.at(&Action::HideToast);
+        assert!(hand.screen.frame.tip((x, y)).unwrap().starts_with("실패실패"), "잘린 글은 설명에 모두 적는다");
+        assert_eq!(hand.click(Action::OpenLog(r"C:\a.log".into())), [Request::OpenLog(r"C:\a.log".into())]);
     }
 
     #[test]

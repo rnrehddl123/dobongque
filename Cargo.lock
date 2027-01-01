@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "dobongque-cli"
-version = "2.13.0"
+version = "2.14.0"
 dependencies = [
  "dobongque-core",
  "serde",
@@ -201,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "dobongque-core"
-version = "2.13.0"
+version = "2.14.0"
 dependencies = [
  "base64",
  "getrandom 0.4.4",
@@ -213,7 +213,7 @@ dependencies = [
 
 [[package]]
 name = "dobongque-server"
-version = "2.13.0"
+version = "2.14.0"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "dobongque-widget"
-version = "2.13.0"
+version = "2.14.0"
 dependencies = [
  "dobongque-core",
  "png",

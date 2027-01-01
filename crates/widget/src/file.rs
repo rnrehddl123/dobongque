@@ -74,7 +74,8 @@ impl File {
     /// 보관할 자리에 이미 다른 내용이 있으면 새 이름으로 옮긴다. 백업을 되돌렸으면 아직 서버에 보내지 못한 숙제일 수 있다.
     fn keep_shelved(&self, shelf: &Store, data: &AppData) -> Result<(), StoreError> {
         let differs = |(old, _): (AppData, Version)| {
-            (&old.games, &old.sync_base, &old.launch_paths) != (&data.games, &data.sync_base, &data.launch_paths)
+            (&old.games, &old.sync_base, &old.launch_paths, &old.task_launch_paths)
+                != (&data.games, &data.sync_base, &data.launch_paths, &data.task_launch_paths)
         };
         if shelf.path().is_file() && shelf.reload().map_or(true, differs) {
             std::fs::rename(shelf.path(), self.spare()?.path())?;
@@ -100,10 +101,10 @@ impl File {
         self.broken = broken.or(self.broken.take());
         // 첫 동기화 전에 다시 바꿔도 누구의 것인지 알 수 있게 빈 기준점을 둔다.
         theirs.sync_base.get_or_insert_with(|| SyncCheckpoint { server_id: account.into(), games: vec![] });
-        let old = (state.data.games.clone(), state.data.sync_base.clone(), state.data.launch_paths.clone());
+        let old = state.data.clone();
         state.adopt(theirs.games, theirs.sync_base);
-        // 실행 파일은 게임을 따라간다. 그 계정을 다시 쓸 때 또 고르지 않아도 된다.
-        state.data.launch_paths = theirs.launch_paths;
+        // 실행 파일은 게임과 숙제를 따라간다. 그 계정을 다시 쓸 때 또 고르지 않아도 된다.
+        (state.data.launch_paths, state.data.task_launch_paths) = (theirs.launch_paths, theirs.task_launch_paths);
         // 계정 전환 중 외부에서 이전 계정 파일을 고쳤으면 일반 병합(combine)으로 섞지 않고 전환을 취소한다.
         match self.store.save(&mut state.data, Some(self.version)) {
             Ok(version) => {
@@ -111,8 +112,8 @@ impl File {
                 self.saved.clone_from(&state.data);
             }
             Err(error) => {
-                state.adopt(old.0, old.1);
-                state.data.launch_paths = old.2;
+                state.adopt(old.games, old.sync_base);
+                (state.data.launch_paths, state.data.task_launch_paths) = (old.launch_paths, old.task_launch_paths);
                 return Err(error);
             }
         }
@@ -147,13 +148,16 @@ fn combine(saved: &AppData, mine: &AppData, theirs: &AppData) -> AppData {
     fn pick<T: PartialEq + Clone>(saved: &T, mine: &T, theirs: &T) -> T {
         if saved == theirs { mine.clone() } else { theirs.clone() }
     }
-    // 실행 파일은 게임마다 따로 견준다. 지운 게임의 것은 저장할 때 치운다.
-    let launch = |id: &String| {
-        let path = pick(&saved.launch_paths.get(id), &mine.launch_paths.get(id), &theirs.launch_paths.get(id));
-        path.map(|path| (id.clone(), path.clone()))
+    // 실행 파일은 게임과 숙제마다 따로 견준다. 지운 것의 경로는 저장할 때 치운다.
+    type Paths = BTreeMap<String, String>;
+    let paths = |of: fn(&AppData) -> &Paths| -> Paths {
+        let (saved, mine, theirs) = (of(saved), of(mine), of(theirs));
+        let path = |id: &String| {
+            let path = pick(&saved.get(id), &mine.get(id), &theirs.get(id));
+            path.map(|path| (id.clone(), path.clone()))
+        };
+        mine.keys().chain(theirs.keys()).filter_map(path).collect()
     };
-    let launch_paths: BTreeMap<_, _> =
-        mine.launch_paths.keys().chain(theirs.launch_paths.keys()).filter_map(launch).collect();
     const HERE: &str = "file";
     let basis = Some(SyncCheckpoint { server_id: HERE.into(), games: saved.games.clone() });
     let request = SyncRequest { basis, games: mine.games.clone(), ..SyncRequest::default() };
@@ -177,7 +181,8 @@ fn combine(saved: &AppData, mine: &AppData, theirs: &AppData) -> AppData {
         opacity: pick(&saved.opacity, &mine.opacity, &theirs.opacity),
         theme: pick(&saved.theme, &mine.theme, &theirs.theme),
         language: pick(&saved.language, &mine.language, &theirs.language),
-        launch_paths,
+        launch_paths: paths(|data| &data.launch_paths),
+        task_launch_paths: paths(|data| &data.task_launch_paths),
     }
 }
 
@@ -268,24 +273,30 @@ pub mod tests {
         let (_folder, store) = Folder::new();
         let game = |id: &str| Game { id: id.into(), name: id.into(), ..Game::default() };
         let mut data = AppData { games: ["a", "b", "c"].map(game).into(), ..AppData::default() };
+        data.games[1].tasks = ["t", "u"].map(|id| Task { id: id.into(), name: id.into(), ..Task::default() }).into();
         data.launch_paths = [("a", r"C:\a.exe"), ("b", r"C:\b.exe")].map(|(id, path)| (id.into(), path.into())).into();
         store.save(&mut data, None).unwrap();
         let (mut file, mut state) = File::open(store.clone(), NOW).unwrap();
         state.set_opacity(80);
         state.set_launch_path("a", None);
+        state.set_task_launch_path("t", Some(r"C:\t.lnk"));
         let mut theirs = store.reload().unwrap().0;
         theirs.theme = Theme::Light;
         theirs.launch_paths.insert("b".into(), r"D:\b.lnk".into());
         theirs.launch_paths.insert("c".into(), r"C:\c.exe".into());
+        theirs.task_launch_paths.insert("u".into(), r"C:\u.lnk".into());
         store.save(&mut theirs, None).unwrap();
         file.save(&mut state).unwrap();
         let saved = store.reload().unwrap().0;
         assert_eq!((saved.opacity, saved.theme), (80, Theme::Light));
         let paths: Vec<_> = saved.launch_paths.iter().map(|(id, path)| (id.as_str(), path.as_str())).collect();
         assert_eq!(paths, [("b", r"D:\b.lnk"), ("c", r"C:\c.exe")]);
+        let paths: Vec<_> = saved.task_launch_paths.iter().map(|(id, path)| (id.as_str(), path.as_str())).collect();
+        assert_eq!(paths, [("t", r"C:\t.lnk"), ("u", r"C:\u.lnk")], "숙제의 매크로도 하나씩 견준다");
         // 게임을 지우면 그 파일도 잊는다.
         state.remove_game("b");
         assert_eq!(state.data.launch_paths.keys().collect::<Vec<_>>(), ["c"]);
+        assert!(state.data.task_launch_paths.is_empty());
     }
 
     #[test]
@@ -299,8 +310,10 @@ pub mod tests {
         // 아직 서버에 보내지 못한 체크도 보관한다.
         state.check("a");
         state.set_launch_path("g", Some(r"C:\g.exe"));
+        state.set_task_launch_path("a", Some(r"C:\a.lnk"));
         file.switch(&mut state, "../친구").unwrap();
-        assert!(state.data.launch_paths.is_empty(), "다른 계정의 게임에는 붙지 않는다");
+        let empty = |state: &State| state.data.launch_paths.is_empty() && state.data.task_launch_paths.is_empty();
+        assert!(empty(&state), "다른 계정의 게임에는 붙지 않는다");
         assert!(state.data.games.is_empty() && state.data.sync_base == base("../친구", &[]) && !state.can_undo());
         assert_eq!((state.data.left, state.data.hide_done), (Some(5.0), true));
         assert_eq!(store.reload().unwrap().0, state.data);
@@ -319,7 +332,7 @@ pub mod tests {
             (state.task("a").unwrap().count, state.data.sync_base.as_ref().unwrap()),
             (1, mine.sync_base.as_ref().unwrap())
         );
-        assert_eq!(state.launch_path("g"), Some(r"C:\g.exe"));
+        assert_eq!((state.launch_path("g"), state.task_launch_path("a")), (Some(r"C:\g.exe"), Some(r"C:\a.lnk")));
         assert_eq!(files(), ["data.account-_____.json", "data.json"]);
         file.switch(&mut state, "../친구").unwrap();
         assert_eq!(state.data.games, theirs);

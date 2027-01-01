@@ -88,25 +88,25 @@ fn run(args: Vec<String>) -> Result<String, Box<dyn Error>> {
 
 #[derive(Serialize)]
 struct Show {
-    games: Vec<ShowGame>,
+    games: Vec<Json>,
     #[serde(flatten)]
     settings: WidgetSettings,
 }
 
-/// 게임과 이 PC에서 실행할 파일. 실행 파일은 게임에 저장하지 않으므로 보여 줄 때만 붙인다.
+/// 숙제와 이 PC에서 대신 할 매크로. 실행 파일은 숙제에 저장하지 않으므로 보여 줄 때만 붙인다.
 #[derive(Serialize)]
-struct ShowGame {
+struct ShowTask<'a> {
     #[serde(flatten)]
-    game: Game,
+    task: &'a Task,
     #[serde(skip_serializing_if = "Option::is_none")]
-    launch: Option<String>,
+    launch: Option<&'a str>,
 }
 
 #[derive(Serialize)]
 struct Put<'a> {
     created: bool,
     changed: bool,
-    task: &'a Task,
+    task: ShowTask<'a>,
 }
 
 /// 적어 둔 행동력으로 계산한 지금 값.
@@ -207,7 +207,7 @@ fn execute(
             };
             let key = a.require("--key")?;
             let put = ops.put_event(&game, &key, |current| read_event(a, current), now)?;
-            let task = ops.task(&put.task_id)?;
+            let task = show_task(ops, ops.task(&put.task_id)?);
             (text(Put { created: put.created, changed: put.changed, task }), put.changed)
         }
         "events-import" => {
@@ -247,13 +247,18 @@ fn execute(
         "task-add" => {
             let (game, name) = (a.require("--game")?, a.require("--name")?);
             let options = read_task(a, TaskOptions::new(name, TaskKind::Daily))?;
-            (text(ops.add_task(&game, options)?), true)
+            let id = ops.add_task(&game, options)?.id.clone();
+            (text(show_task(ops, ops.task(&id)?)), true)
         }
         "task-edit" => {
             let id = a.require("--task")?;
             a.require_changes()?;
             let options = read_task(a, ops.task(&id)?.into())?;
-            (text(ops.update_task(&id, options, now)?), true)
+            ops.update_task(&id, options, now)?;
+            if let Some(path) = a.take("--launch") {
+                ops.set_task_launch_path(&id, (path != "none").then_some(&path))?;
+            }
+            (text(show_task(ops, ops.task(&id)?)), true)
         }
         "task-move" => {
             let (id, index) = (a.require("--task")?, a.int("--index", None)?);
@@ -261,11 +266,18 @@ fn execute(
             (text(json!({ "id": id, "index": index })), true)
         }
         "task-remove" => (text(json!({ "id": ops.remove_task(&a.require("--task")?)?.task.id })), true),
-        "count" => (text(ops.set_count(&a.require("--task")?, a.int("--value", None)?, now)?), true),
+        "count" => {
+            let id = a.require("--task")?;
+            ops.set_count(&id, a.int("--value", None)?, now)?;
+            (text(show_task(ops, ops.task(&id)?)), true)
+        }
         "mark" => {
             let done = a.bool("--done", None)?;
             match a.take("--task") {
-                Some(id) => (text(ops.set_done(&id, done, now)?), true),
+                Some(id) => {
+                    ops.set_done(&id, done, now)?;
+                    (text(show_task(ops, ops.task(&id)?)), true)
+                }
                 None => {
                     let changed = ops.mark_game(&a.require("--game")?, done, now, a.flag("--important-only"))?;
                     (text(json!({ "changed": changed })), changed > 0)
@@ -337,10 +349,28 @@ fn read_list(a: &mut Arguments) -> Result<Json, Box<dyn Error>> {
     Json::parse(&decode(&bytes)?).map_err(|_| "가져올 파일의 JSON 형식을 확인하세요.".into())
 }
 
-/// 아이콘은 길기만 하므로 그림 대신 버전을 보인다.
-fn show_game(ops: &Homework, game: &Game) -> ShowGame {
-    let launch = ops.launch_path(&game.id).map(Into::into);
-    ShowGame { game: Game { icon: game.icon.as_deref().map(icon::version), ..game.clone() }, launch }
+fn show_task<'a>(ops: &'a Homework, task: &'a Task) -> ShowTask<'a> {
+    ShowTask { task, launch: ops.task_launch_path(&task.id) }
+}
+
+/// 게임에 저장하지 않는 이 PC의 실행 파일을 게임과 숙제에 붙인다. 아이콘은 길기만 하므로 그림 대신 버전을 보인다.
+fn show_game(ops: &Homework, game: &Game) -> Json {
+    let shown = Game { icon: game.icon.as_deref().map(icon::version), ..game.clone() };
+    let mut shown = Json::parse(&to_wire(&shown)).expect("방금 쓴 JSON이다");
+    let attach = |to: &mut Json, path: Option<&str>| {
+        if let (Json::Object(fields), Some(path)) = (to, path) {
+            fields.push(("launch".into(), Json::String(path.into())));
+        }
+    };
+    if let Json::Object(fields) = &mut shown
+        && let Some((_, Json::Array(tasks))) = fields.iter_mut().find(|(name, _)| name == "tasks")
+    {
+        for (to, task) in tasks.iter_mut().zip(&game.tasks) {
+            attach(to, ops.task_launch_path(&task.id));
+        }
+    }
+    attach(&mut shown, ops.launch_path(&game.id));
+    shown
 }
 
 /// 옵션에는 그림 파일의 경로를 적는다. 적지 않으면 지금 것을 그대로 둔다.

@@ -20,6 +20,7 @@ mod tests {
     use super::*;
     use crate::action::{Field, FormAction, Menu};
     use crate::forms::{CodesForm, Form, GameForm, PresetForm, RemoveForm, ServerForm, StaminaForm, TaskForm};
+    use crate::macros::{End, Report};
     use crate::menu::{self, OpenMenu};
     use crate::state::{State, SyncStatus, Update};
     use crate::ui::{Frame, Tools};
@@ -142,6 +143,63 @@ mod tests {
         show(&|s| (s.toggle_code("g", "ONE"), s.toggle_code("g", "TWO")).1);
         show(&|s| _ = s.set_stamina("g", Some(Stamina { count: 240, max: 240, seconds: 432, at: now })));
         show(&|s| s.now = now.plus(16 * HOUR + DAY));
+        show(&|s| s.set_task_launch_path("weekly", Some(r"C:\Macros\weekly.lnk")));
+        // 매크로가 끝날 때마다 다른 말을 한다.
+        for (id, late, end, result) in [
+            ("weekly", 0, End::Code(0), ""),
+            ("daily", 0, End::Code(0), r#"{"message":"Done"}"#),
+            ("daily", 40 * DAY, End::Code(0), ""),
+            ("daily", 0, End::Code(0), r#"{"done":false}"#),
+            ("daily", 0, End::Code(0), r#"{"done":false,"message":"2 left"}"#),
+            ("daily", 0, End::Code(1), ""),
+            ("daily", 0, End::Code(1), r#"{"message":"No device"}"#),
+            ("daily", 0, End::Unknown, ""),
+        ] {
+            show(&|s| {
+                s.set_task_launch_path(id, Some(r"C:\Macros\task.lnk"));
+                let number = s.start_macro(id).unwrap();
+                s.macro_started(r"C:\task.log".into());
+                s.now = s.now.plus(late);
+                s.macro_ended(number, end.clone(), Report::read(&format!("DQ_RESULT:{result}")));
+            });
+        }
+        // 여럿을 돌리는 동안과 멈추는 중, 모두 끝난 뒤
+        for step in 0..8 {
+            show(&|s| {
+                for id in ["weekly", "daily", "optional"] {
+                    s.set_task_launch_path(id, Some(r"C:\Macros\task.lnk"));
+                }
+                s.queue_game("g");
+                let number = s.next_macro().unwrap().number;
+                match step {
+                    1 => s.queue_game("g"),
+                    2 => _ = s.stop_macros(),
+                    3 => s.stop_failed(),
+                    4 => _ = s.remove_task("daily"),
+                    5 => {
+                        for id in ["weekly", "daily", "optional"] {
+                            s.set_count(id, 9);
+                        }
+                        s.queue_game("g");
+                    }
+                    6 => {
+                        s.macro_ended(number, End::Unknown, Report::default());
+                        s.macros_over();
+                    }
+                    7 => {
+                        s.stop_macros();
+                        s.macro_ended(number, End::Code(1), Report::default());
+                        s.macros_over();
+                    }
+                    _ => {}
+                }
+            });
+        }
+        show(&|s| {
+            s.set_task_launch_path("daily", Some(r"C:\Macros\task.lnk"));
+            s.start_macro("daily");
+            s.stop_macro("daily");
+        });
         for state in &views {
             note(&view::widget(state, &look, &mut tools), &tools, &mut seen);
             seen.extend(state.toast.iter().map(|toast| toast.text.clone()));
@@ -153,6 +211,11 @@ mod tests {
         state.set_launch_path("g", Some(r"C:\Games\game.exe"));
         let mut busy = copy(&state);
         busy.pause_game("h");
+        busy.set_task_launch_path("active", Some(r"C:\Macros\task.lnk"));
+        busy.set_task_launch_path("optional", Some(r"C:\Macros\task.lnk"));
+        busy.start_macro("active").unwrap();
+        busy.macro_started(r"C:\task.log".into());
+        busy.queue_macro("optional");
         let version = Version::parse("99.0.0").unwrap();
         for replaces in [true, false] {
             busy.update = Some(Update { version, url: String::new(), replaces });

@@ -32,6 +32,7 @@ node .\crates\server\tests\WebChecks.mjs .\target\debug\dobongque-server.exe "C:
 고치기 전에 볼 문서입니다.
 
 - [동작 규칙과 구조](docs/DESIGN.md): 초기화 계산, 화면을 다루는 규칙, 위젯의 짜임새, 동기화
+- [숙제 매크로](docs/MACROS.md): 차례와 중지, 스크립트 연동 규약
 - [HTTP API](docs/API.md): 서버의 주소와 응답
 - [리딤코드와 일정 모으기](docs/SOURCES.md): 읽는 형식과 넣지 않은 것
 

@@ -30,6 +30,19 @@ impl Json {
     }
 }
 
+impl Serialize for Json {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Null => serializer.serialize_unit(),
+            Self::Bool(v) => serializer.serialize_bool(*v),
+            Self::Number(v) => v.serialize(serializer),
+            Self::String(v) => serializer.serialize_str(v),
+            Self::Array(items) => serializer.collect_seq(items),
+            Self::Object(fields) => serializer.collect_map(fields.iter().map(|(name, value)| (name, value))),
+        }
+    }
+}
+
 impl<'de> Deserialize<'de> for Json {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct Any;
@@ -242,7 +255,9 @@ mod tests {
 
     #[test]
     fn 중복과_순서를_간직한다() {
-        let json = Json::parse(r#"{"b":1,"a":[true,null,"x"],"b":2.5}"#).unwrap();
+        let text = r#"{"b":1,"a":[true,null,"x"],"b":2.5}"#;
+        let json = Json::parse(text).unwrap();
+        assert_eq!(to_wire(&json), text);
         let Json::Object(fields) = json else { panic!() };
         assert_eq!(fields.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["b", "a", "b"]);
         assert_eq!(fields[0].1.as_i32(), Some(1));

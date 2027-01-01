@@ -1,4 +1,4 @@
-//! 이 PC에 정해 둔 실행 파일로 게임을 연다. 고를 때와 열기 직전에 모두 내 컴퓨터의 .exe나 .lnk인지 다시 본다.
+//! 이 PC에 정해 둔 실행 파일로 게임을 연다. 고를 때와 열기 직전에 모두 내 컴퓨터의 .exe나 .lnk인지 다시 본다. 숙제의 매크로는 `runner`가 돌린다.
 
 use crate::window::{Window, wide};
 use dobongque_core::launch;
@@ -13,21 +13,35 @@ use windows_sys::w;
 /// 긴 경로까지 받는 칸의 크기 (글자)
 const ROOM: usize = 2048;
 
+/// 고른 파일을 어디에 쓸지.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    Game,
+    Task,
+}
+
 /// 실행 파일을 고르는 창. 고르지 않고 닫으면 None. `now`가 있으면 그 폴더에서 시작한다.
-pub fn pick(owner: &Window, now: Option<&str>) -> Option<Result<String, String>> {
+pub fn pick(owner: &Window, now: Option<&str>, what: Use) -> Option<Result<String, String>> {
     let folder = now.and_then(|path| Path::new(path).parent()).map(|folder| wide(&folder.to_string_lossy()));
     let mut path = vec![0u16; ROOM];
+    let (filter, title) = match what {
+        Use::Game => (
+            tr!(w!("게임 실행 파일 (*.exe, *.lnk)\0*.exe;*.lnk\0"), w!("Game programs (*.exe, *.lnk)\0*.exe;*.lnk\0")),
+            tr!(w!("게임 실행 파일"), w!("Game program")),
+        ),
+        Use::Task => (
+            tr!(w!("매크로 (*.exe, *.lnk)\0*.exe;*.lnk\0"), w!("Macros (*.exe, *.lnk)\0*.exe;*.lnk\0")),
+            tr!(w!("숙제 매크로"), w!("Task macro")),
+        ),
+    };
     let mut dialog = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: owner.handle(),
-        lpstrFilter: tr!(
-            w!("게임 실행 파일 (*.exe, *.lnk)\0*.exe;*.lnk\0"),
-            w!("Game programs (*.exe, *.lnk)\0*.exe;*.lnk\0")
-        ),
+        lpstrFilter: filter,
         lpstrFile: path.as_mut_ptr(),
         nMaxFile: ROOM as u32,
         lpstrInitialDir: folder.as_ref().map_or(null(), |folder| folder.as_ptr()),
-        lpstrTitle: tr!(w!("게임 실행 파일"), w!("Game program")),
+        lpstrTitle: title,
         // 바로 가기는 가리키는 파일 대신 그대로 받아야 거기에 적은 인수로 실행할 수 있다.
         Flags: OFN_EXPLORER
             | OFN_FILEMUSTEXIST
@@ -56,7 +70,14 @@ pub fn check(path: &str) -> Result<String, String> {
     })
 }
 
-/// 실행한다. 못 하면 화면에 보일 이유를 돌려준다.
+/// 실행할 파일과 시작할 폴더. 바로 가기는 자기가 정해 둔 폴더에서 시작한다.
+pub fn target(path: &Path) -> (Vec<u16>, Option<Vec<u16>>) {
+    let is_link = path.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("lnk"));
+    let folder = path.parent().filter(|_| !is_link).map(|folder| wide(&folder.to_string_lossy()));
+    (wide(&path.to_string_lossy()), folder)
+}
+
+/// 게임을 실행한다. 못 하면 화면에 보일 이유를 돌려준다.
 pub fn open(owner: &Window, path: &str) -> Result<(), &'static str> {
     // 고른 뒤에 지우거나 옮겼을 수 있고, 데이터 파일은 손으로도 고칠 수 있다.
     let path = launch::find(path).map_err(|_| {
@@ -65,10 +86,7 @@ pub fn open(owner: &Window, path: &str) -> Result<(), &'static str> {
             "Couldn't find the program. Choose it again in the game settings"
         )
     })?;
-    // 바로 가기는 자기가 정해 둔 폴더에서 시작한다.
-    let is_link = path.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("lnk"));
-    let folder = path.parent().filter(|_| !is_link).map(|folder| wide(&folder.to_string_lossy()));
-    let file = wide(&path.to_string_lossy());
+    let (file, folder) = target(&path);
     let done = unsafe {
         // 이미 준비되어 있어도 된다.
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);

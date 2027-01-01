@@ -500,6 +500,7 @@ impl SyncResult {
             language: local.language,
             // 이 PC의 것이다. 서버의 답에서는 받지 않는다.
             launch_paths: local.launch_paths.clone(),
+            task_launch_paths: local.task_launch_paths.clone(),
         };
         // 이전 서버는 모르는 항목을 버리고 돌려주므로 로컬 값을 살린다.
         // 기준점에는 넣지 않아서, 서버를 업데이트하면 다음 동기화 때 로컬의 값이 올라간다.

@@ -2,6 +2,7 @@
 //!
 //! 위젯은 항상 로컬 파일로 동작한다. 연결이 끊겨도 쓸 수 있고, 다시 연결되면 그동안의 변경을 합친다.
 
+use crate::macros::{End, Report};
 use dobongque_core::client::{Failure, FailureKind, SyncClient, SyncSettings, login};
 use dobongque_core::ids::new_id;
 use dobongque_core::sync::{PriorSync, SyncResult};
@@ -47,6 +48,12 @@ pub enum News {
     LoggedIn(Result<Login, Failure>),
     /// 프리텐다드를 설치했거나 하지 못한 이유
     Font(Result<(), String>),
+    /// 숙제의 매크로가 끝났다.
+    Macro {
+        number: u64,
+        end: End,
+        report: Report,
+    },
 }
 
 /// 새로 로그인한 계정. 저장하기 전에 이 PC의 숙제가 그 계정의 것인지 확인한다.

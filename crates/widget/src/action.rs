@@ -48,6 +48,8 @@ pub enum Action {
     ToggleMute(Id),
     /// 이 PC에 정해 둔 실행 파일을 연다.
     LaunchGame(Id),
+    /// 매크로가 있는 숙제 중 남은 것을 차례로 돌린다.
+    RunGame(Id),
     TogglePeriodic(Id),
     ToggleOptionalList,
     ToggleEndedList,
@@ -71,6 +73,10 @@ pub enum Action {
     OpenVideo(Id),
     /// 노트 아이콘: 링크가 하나면 열고, 여럿이면 고르는 메뉴를, 없으면 수정 창을 연다.
     OpenNote(Id),
+    /// 이 PC에 정해 둔 매크로를 돌린다. 다른 것이 돌고 있으면 차례를 기다린다. 성공으로 끝나면 완료로 적는다.
+    RunTask(Id),
+    /// 이 숙제의 매크로만 멈추거나 차례에서 뺀다.
+    StopTask(Id),
     /// 노트에 적은 웹 주소 하나
     OpenLink(String),
 
@@ -109,6 +115,13 @@ pub enum Action {
     Update,
     Quit,
 
+    /// 돌고 있는 매크로의 게임을 펼친다.
+    ShowMacro,
+    /// 돌고 있는 매크로를 멈추고 기다리는 것도 모두 뺀다.
+    StopMacros,
+    /// 매크로의 로그나 로그 폴더
+    OpenLog(String),
+
     Undo,
     HideToast,
     /// 스크롤 막대
@@ -144,7 +157,7 @@ pub enum FormAction {
     /// 게임 아이콘으로 쓸 그림 파일을 고른다.
     PickIcon,
     ClearIcon,
-    /// 이 PC에서 게임을 실행할 파일을 고른다.
+    /// 이 PC에서 게임을 실행하거나 숙제를 대신 할 파일을 고른다.
     PickLaunch,
     ClearLaunch,
     TogglePreset(usize),

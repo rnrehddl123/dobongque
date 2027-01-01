@@ -2,7 +2,7 @@
 //!
 //! 화면 스레드 하나가 모든 상태를 가진다. 기다릴 때는 다음에 할 일이 있는 때까지 잠든다.
 
-use crate::action::{Action, Field, Menu};
+use crate::action::{Action, Field, Id, Menu};
 use crate::canvas::{Area, Color};
 use crate::dialog::Dialog;
 use crate::edit::{self, Edit};
@@ -10,8 +10,10 @@ use crate::file::File;
 use crate::forms::{Form, Outcome, ServerForm};
 use crate::info::{GameInfo, Today};
 use crate::input::{Input, Key};
+use crate::macros::{End, Report};
 use crate::menu::{self, Choice, OpenMenu};
 use crate::reminder::{self, FillingStamina, Notice, Reminders};
+use crate::runner::{self, Running};
 use crate::screen::{Request, Screen};
 use crate::state::{SyncState, SyncStatus, Update};
 use crate::sync::{Link, Login, News, download, log_in};
@@ -196,8 +198,10 @@ pub struct App {
     takes_hotkey: bool,
     /// 마지막으로 단축키를 받으려 했는지. 실패해도 켜져 있다.
     listening: bool,
-    /// 마지막으로 게임을 실행한 때
-    launched: Option<u64>,
+    /// 실행이나 중지 버튼을 마지막으로 누른 때와 그 게임이나 숙제
+    pressed: Option<(u64, Id)>,
+    /// 돌고 있는 매크로의 프로세스
+    running: Option<Running>,
 
     reminders: Reminders,
     filling: FillingStamina,
@@ -278,7 +282,8 @@ impl App {
             topmost: false,
             takes_hotkey: false,
             listening: false,
-            launched: None,
+            pressed: None,
+            running: None,
             reminders: Reminders::default(),
             filling: FillingStamina(DateTime::now()),
             noticed: None,
@@ -353,6 +358,10 @@ impl App {
                 // 화면이 한 번 그려질 때마다 한 장씩 보여 준다.
                 unsafe { DwmFlush() };
             }
+        }
+        // 결과를 적을 위젯이 없는데 보이지 않는 프로그램만 남아 게임을 조작하지 않게 한다.
+        if let Some(running) = &self.running {
+            running.stop();
         }
     }
 
@@ -962,17 +971,32 @@ impl App {
 
     fn pick_launch(&mut self) {
         let Some(desk) = &mut self.desk else { return };
-        let Form::Game(form) = &mut desk.dialog.form else { return };
-        if let Some(picked) = launch::pick(&desk.window, form.launch()) {
-            form.picked_launch(picked);
-            desk.dialog.redraw();
+        let picked = match &desk.dialog.form {
+            Form::Game(form) => launch::pick(&desk.window, form.launch(), launch::Use::Game),
+            Form::Task(form) => launch::pick(&desk.window, form.launch(), launch::Use::Task),
+            _ => None,
+        };
+        let Some(picked) = picked else { return };
+        match &mut desk.dialog.form {
+            Form::Game(form) => form.picked_launch(picked),
+            Form::Task(form) => form.picked_launch(picked),
+            _ => {}
         }
+        desk.dialog.redraw();
     }
 
-    /// 게임을 실행한다. 두 번 눌러도 한 번만 켠다.
+    /// 그 게임이나 숙제의 버튼을 방금 눌렀는지. 두 번 누르면 두 번 켜거나, 켜자마자 멈추지 않게 두 번째는 버린다.
+    fn just_pressed(&mut self, id: &str) -> bool {
+        let (tick, time) = (self.tick(), window::double_click_time());
+        let twice = self.pressed.as_ref().is_some_and(|(last, before)| before == id && tick - last < time);
+        if !twice {
+            self.pressed = Some((tick, id.into()));
+        }
+        twice
+    }
+
     fn launch(&mut self, id: &str) {
-        let tick = self.tick();
-        if self.launched.is_some_and(|last| tick - last < window::double_click_time()) {
+        if self.just_pressed(id) {
             return;
         }
         let state = &mut self.screen.state;
@@ -981,10 +1005,75 @@ impl App {
             Ok(()) => state.say(tr!("게임을 실행했어요", "Game launched"), false),
             Err(error) => state.say(error, false),
         }
-        self.launched = Some(tick);
+        // 켜는 데 걸린 시간은 빼야 그동안 줄을 선 두 번째 클릭도 거른다.
+        self.pressed = Some((self.tick(), id.into()));
         self.screen.redraw();
     }
 
+    /// 숙제의 매크로만 멈추거나 차례에서 뺀다.
+    fn stop_task(&mut self, id: &str) {
+        if self.screen.state.stop_macro(id) {
+            self.stop_running();
+        }
+        self.redraw();
+    }
+
+    /// 돌고 있는 매크로를 멈추고 차례를 비운다.
+    fn stop_macros(&mut self) {
+        if self.screen.state.stop_macros() {
+            self.stop_running();
+        }
+        self.redraw();
+    }
+
+    /// 프로세스를 끝낸다. 결과는 다른 매크로처럼 끝났다는 소식으로 온다.
+    fn stop_running(&mut self) {
+        if !self.running.as_ref().is_some_and(Running::stop) {
+            self.screen.state.stop_failed();
+        }
+    }
+
+    /// 돌고 있는 매크로가 없으면 다음 차례를 시작하고, 차례가 다 비었으면 어떻게 끝났는지 알린다.
+    fn run_next(&mut self) {
+        while let Some(next) = self.screen.state.next_macro() {
+            let (report, number) = (self.report(), next.number);
+            let done = move |end, result| report(News::Macro { number, end, report: result });
+            match runner::start(&self.layer.window, &next, self.file.path(), done) {
+                Ok(running) => {
+                    if let Some(log) = &running.log {
+                        self.screen.state.macro_started(log.to_string_lossy().into_owned());
+                    }
+                    self.running = Some(running);
+                }
+                Err(why) => self.screen.state.macro_ended(number, End::NotStarted(why), Report::default()),
+            }
+            // 켜는 데 걸린 시간은 빼야 그동안 줄을 선 두 번째 클릭도 거른다.
+            let tick = self.tick();
+            self.pressed.iter_mut().for_each(|(last, _)| *last = tick);
+            self.redraw();
+        }
+        // 위젯을 숨겨 두었을 수 있으므로 실패와 여럿의 결과는 윈도우 알림으로도 알린다.
+        if let Some(notice) = self.screen.state.macros_over() {
+            self.notify(notice);
+        }
+    }
+
+    fn macro_ended(&mut self, number: u64, end: End, report: Report) {
+        // 끝나는 순간에 누른 중지가 다시 실행으로 읽히지 않게 한다.
+        if let Some((id, ..)) = self.screen.state.macros.running() {
+            self.pressed = Some((self.tick(), id.into()));
+        }
+        self.running = None;
+        self.screen.state.macro_ended(number, end, report);
+        self.redraw();
+    }
+
+    fn open_log(&mut self, path: &str) {
+        if !runner::show(&self.layer.window, path) {
+            self.screen.state.say(tr!("로그를 열지 못했어요", "Couldn't open the log"), false);
+            self.redraw();
+        }
+    }
     fn open_url(&mut self, url: &str) {
         let (owner, show) = (self.layer.window.handle(), SW_SHOWNORMAL);
         let done = web_address(url).map_or(0, |url| unsafe {
@@ -1010,6 +1099,8 @@ impl App {
         if self.screen.state.unsaved && self.save_at.is_none() {
             self.save();
         }
+        // 매크로가 숙제 파일을 읽을 수 있으므로 저장한 뒤에 켠다.
+        self.run_next();
         if self.link.is_some() && self.origin_at != self.screen.state.origin {
             // 백업을 되돌렸거나 명령줄이 서버와 맞췄다. 보내던 것의 답을 지금 숙제에 얹지 않게 새로 연결한다.
             self.link = None;
@@ -1091,6 +1182,12 @@ impl App {
             Request::OpenForm(form) => self.open_form(*form),
             Request::OpenUrl(url) => self.open_url(&url),
             Request::Launch(id) => self.launch(&id),
+            Request::RunGame(id) if !self.just_pressed(&id) => self.screen.state.queue_game(&id),
+            Request::RunTask(id) if !self.just_pressed(&id) => self.screen.state.queue_macro(&id),
+            Request::StopTask(id) if !self.just_pressed(&id) => self.stop_task(&id),
+            Request::RunGame(_) | Request::RunTask(_) | Request::StopTask(_) => {}
+            Request::StopMacros => self.stop_macros(),
+            Request::OpenLog(path) => self.open_log(&path),
             // 메뉴에서 이어 여는 메뉴는 고른 줄이 이미 사라졌으므로 마우스 자리에 연다.
             Request::OpenMenu(menu, area) if area == Area::default() => {
                 let (x, y) = window::pointer();
@@ -1263,10 +1360,11 @@ impl App {
         self.redraw();
     }
 
-    /// 받아 둔 새 위젯으로 바꾸고 끝낸다. 적던 것을 잃지 않게 열린 창이 없고 다 저장한 뒤에 한다.
+    /// 받아 둔 새 위젯으로 바꾸고 끝낸다. 적던 것과 돌던 매크로를 잃지 않게 열린 창이 없고 다 저장한 뒤에 한다.
     /// 바꾸지 못하면 쓰던 위젯을 그대로 쓰면서 받는 웹을 연다.
     fn replace(&mut self) {
-        if self.quitting || self.desk.is_some() || self.typing.is_some() || self.save_at.is_some() {
+        let busy = self.desk.is_some() || self.typing.is_some() || self.screen.state.macros.is_busy();
+        if self.quitting || busy || self.save_at.is_some() {
             return;
         }
         let Some((program, bytes)) = self.program.clone().zip(self.received.take()) else { return };
@@ -1437,8 +1535,8 @@ impl App {
     }
 
     fn hear(&mut self, id: u32, news: News) {
-        // 글꼴은 서버와의 연결과 상관없다.
-        if id != self.link_id && !matches!(news, News::Font(_)) {
+        // 글꼴과 매크로는 서버와의 연결과 상관없다.
+        if id != self.link_id && !matches!(news, News::Font(_) | News::Macro { .. }) {
             return;
         }
         match news {
@@ -1515,6 +1613,7 @@ impl App {
                 }
             }
             News::Font(result) => self.use_font(result),
+            News::Macro { number, end, report } => self.macro_ended(number, end, report),
             News::LoggedIn(Err(failure)) => {
                 if let Some(desk) = &mut self.desk
                     && let Form::Server(form) = &mut desk.dialog.form
@@ -1617,6 +1716,7 @@ mod tests {
     use super::*;
     use crate::action::FormAction;
     use crate::file::tests::Folder;
+    use crate::macros::Phase;
     use dobongque_core::presets::PRESETS;
     use dobongque_core::stamina::Stamina;
     use dobongque_core::{Game, Language, SyncCheckpoint, Task, TaskKind};
@@ -2026,6 +2126,127 @@ mod tests {
         assert!(app.screen.state.toast.as_ref().unwrap().text.contains("찾지 못했어요"));
     }
 
+    /// 게임 하나에 `(이름, 횟수, 명령)`마다 매크로를 건 숙제가 있는 위젯.
+    fn macro_app(folder: &Folder, store: &Store, tasks: &[(&str, i32, &str)]) -> App {
+        std::fs::create_dir_all(folder.path()).unwrap();
+        let task = |id: &str, target| Task { id: id.into(), name: id.into(), target, ..Task::default() };
+        let all = tasks.iter().map(|(id, target, _)| task(id, *target)).collect();
+        let game = Game { id: "g".into(), name: "게임".into(), tasks: all, ..Game::default() };
+        let path = |id: &str, command: &str| {
+            runner::tests::shortcut(folder.path(), id, command).to_string_lossy().into_owned()
+        };
+        let task_launch_paths = tasks.iter().map(|(id, _, command)| (id.to_string(), path(id, command))).collect();
+        store.save(&mut AppData { games: vec![game], task_launch_paths, ..AppData::default() }, None).unwrap();
+        app(store)
+    }
+
+    fn press(app: &mut App, action: Action) {
+        app.pressed = None;
+        app.screen.perform(action);
+        app.settle();
+    }
+
+    /// 그 버튼을 누른 것으로 적혀 있는지 보고, 시험이 느려도 방금 누른 것이 되게 한다.
+    fn hold(app: &mut App, id: &str) {
+        assert_eq!(app.pressed.take().unwrap().1, id);
+        app.pressed = Some((app.tick(), id.into()));
+    }
+
+    /// 돌던 매크로가 끝났다는 소식을 듣는다.
+    fn finish(app: &mut App) {
+        let (id, news) = app.news.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+        // 그 사이 서버와 다시 연결해도 듣는다.
+        app.link_id += 1;
+        app.hear(id, news);
+        app.settle();
+    }
+
+    fn toast(app: &App) -> String {
+        app.screen.state.toast.as_ref().map_or(String::new(), |toast| toast.text.clone())
+    }
+
+    fn phase(app: &App, id: &str) -> Phase {
+        app.screen.state.macros.phase(id)
+    }
+
+    #[test]
+    fn 매크로가_성공하면_체크하고_실패하면_알린다() {
+        let (folder, store) = Folder::new();
+        let mut app = macro_app(&folder, &store, &[("a", 1, "exit 0"), ("b", 3, "exit 5")]);
+        press(&mut app, Action::RunTask("a".into()));
+        assert!(phase(&app, "a") == Phase::Running && app.running.is_some());
+        // 바로 이어 누른 것은 두 번 누른 것으로 보고 멈추지 않는다.
+        for action in [Action::RunTask("a".into()), Action::StopTask("a".into())] {
+            hold(&mut app, "a");
+            app.screen.perform(action);
+            app.settle();
+        }
+        assert_eq!(phase(&app, "a"), Phase::Running);
+        app.pressed = None;
+        finish(&mut app);
+        let saved = |id: &str| {
+            let data = store.reload().unwrap().0;
+            data.games[0].tasks.iter().find(|task| task.id == id).unwrap().count
+        };
+        assert!(phase(&app, "a") == Phase::Idle && app.noticed.is_none() && toast(&app).contains("매크로 완료"));
+        assert_eq!((saved("a"), saved("b")), (1, 0));
+        // 끝나는 순간에 누른 중지는 다시 실행하지 않는다.
+        hold(&mut app, "a");
+        app.screen.perform(Action::RunTask("a".into()));
+        app.settle();
+        assert!(app.news.try_recv().is_err() && phase(&app, "a") == Phase::Idle);
+
+        press(&mut app, Action::RunTask("b".into()));
+        finish(&mut app);
+        let log = app.screen.state.macros.log("b").unwrap().to_owned();
+        assert!(toast(&app).contains("종료 코드 5") && app.noticed.take() == Some(Action::OpenLog(log.clone())));
+        assert!(std::fs::read_to_string(&log).unwrap().contains("== 종료 코드: 5") && saved("b") == 0);
+        app.screen.state.set_task_launch_path("b", Some(r"C:\없는 폴더\매크로.lnk"));
+        press(&mut app, Action::RunTask("b".into()));
+        assert!(toast(&app).contains("찾지 못했어요") && phase(&app, "b") == Phase::Idle);
+        assert_eq!(app.noticed.take(), Some(Action::ShowGame("g".into())));
+        // 치운 로그는 열 수 없다고 알린다.
+        std::fs::remove_file(&log).unwrap();
+        press(&mut app, Action::OpenLog(log));
+        assert!(toast(&app).contains("로그를 열지 못했어요"));
+    }
+
+    #[test]
+    fn 게임의_매크로를_차례로_돌리고_모두_멈춘다() {
+        let (folder, store) = Folder::new();
+        let wait = "ping -n 60 127.0.0.1";
+        // 앞의 것이 끝나야 다음 것이 시작하므로 순서가 파일에 남는다. 저장한 뒤에 켜므로 앞의 체크도 보인다.
+        let note = |id: &str, code| format!("echo {id}>>order.txt&exit {code}");
+        let (a, b, c) = (note("a", 0), note("b", 1), note("c", 0));
+        let tasks = [("a", 1, &*a), ("b", 1, &*b), ("c", 1, &*c), ("d", 1, "exit 0")];
+        let mut app = macro_app(&folder, &store, &tasks);
+        app.screen.state.check("d");
+        press(&mut app, Action::RunGame("g".into()));
+        assert_eq!(app.screen.state.macros.running(), Some(("a", 1, 3)));
+        (0..3).for_each(|_| finish(&mut app));
+        assert_eq!(toast(&app), "매크로 완료: 2건 성공, 1건 실패");
+        assert!(app.running.is_none() && app.screen.state.toast.as_ref().unwrap().log.is_some());
+        assert!(matches!(app.noticed.take(), Some(Action::OpenLog(_))));
+        let order = std::fs::read_to_string(folder.path().join("order.txt")).unwrap();
+        assert_eq!(order.split_whitespace().collect::<Vec<_>>(), ["a", "b", "c"]);
+
+        let (folder, store) = Folder::new();
+        let mut app = macro_app(&folder, &store, &[("a", 1, wait), ("b", 1, wait), ("c", 1, wait)]);
+        press(&mut app, Action::RunGame("g".into()));
+        // 새 위젯을 받아 두었어도 도는 동안에는 바꾸지 않는다.
+        app.received = Some(Vec::new());
+        app.replace();
+        assert!(app.received.take().is_some());
+        // 도는 것 하나를 멈추면 다음 것이 이어서 돈다.
+        press(&mut app, Action::StopTask("a".into()));
+        assert_eq!(phase(&app, "a"), Phase::Stopping);
+        finish(&mut app);
+        assert!(phase(&app, "b") == Phase::Running && toast(&app) == "'a' 매크로를 중지했어요");
+        press(&mut app, Action::StopMacros);
+        finish(&mut app);
+        assert!(!app.screen.state.macros.is_busy() && app.noticed.is_none());
+        assert_eq!(toast(&app), "매크로 중지: 0건 성공, 2건 중지, 1건 취소");
+    }
     #[test]
     fn 누른_자리의_설명은_다시_띄우지_않는다() {
         let (_folder, store) = Folder::new();

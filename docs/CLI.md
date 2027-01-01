@@ -67,6 +67,8 @@ Invoke-Homework settings --language english
 Invoke-Homework settings --stamina-alert 0   # 행동력이 가득 차기 전의 알림을 끈다. 가득 찬 때는 그대로 알린다
 Invoke-Homework game-edit --game $g --launch $program   # 이 PC에 있는 .exe나 .lnk의 전체 경로
 Invoke-Homework game-edit --game $g --launch none
+Invoke-Homework task-edit --task $t --launch $program   # 위젯의 숙제 줄에서 실행할 매크로
+Invoke-Homework task-edit --task $t --launch none
 Invoke-Homework settings
 Invoke-Homework task-edit --task $t --reset none --anchor none --target 4
 Invoke-Homework game-edit --game $g --monthly none --anchor none --collapsed true
@@ -199,7 +201,7 @@ Remove-Item -LiteralPath $file, $calendar, $list   # 예제에서 만든 임시 
 ### 객체
 
 - `Game`은 `{id,presetId?,name,resetTime,weeklyResetDay,monthlyResetTime?,biweeklyAnchor?,collapsed,paused?,muted?,templateSeen?,usedCodes?,stamina?,icon?,launch?,tasks: Task[]}`다. `stamina`는 적어 둔 그대로의 `{count,max,seconds,at}`이다. `icon`은 그림이 아니라 그림의 버전이다. `launch`는 이 PC에서 정한 실행 파일의 경로이며 게임이 아니라 PC의 설정에 있던 것을 함께 보여 준다.
-- `Task`는 `{id,name,kind,isOptional,resetTimeOverride?,biweeklyAnchor?,startDate?,endDate?,endTimeOverride?,sourceKey?,sourceUrl?,video?,note?,doneAt?,target,count,countedAt?}`다.
+- `Task`는 `{id,name,kind,isOptional,resetTimeOverride?,biweeklyAnchor?,startDate?,endDate?,endTimeOverride?,sourceKey?,sourceUrl?,video?,note?,doneAt?,target,count,countedAt?,launch?}`다. `launch`는 이 PC에서 정한 [매크로](MACROS.md)의 경로이며 게임의 `launch`처럼 PC의 설정에 있던 것이다.
 - `Progress`는 `{id,name,kind,isOptional,count,target,done,nextReset?,urgent,active,startsAt?,endsAt?}`다. 여기서 `count`는 현재 주기에 유효한 값이다.
 
 ## 옵션
@@ -246,6 +248,7 @@ Remove-Item -LiteralPath $file, $calendar, $list   # 예제에서 만든 임시 
 | `--url http(s)주소\|none` | 공지처럼 일정의 출처가 되는 주소 |
 | `--video http(s)주소\|none` | 영상 링크 |
 | `--note 노트\|none` | 노트. 1000자까지 |
+| `--launch 실행파일\|none` | `task-edit`에서만 쓴다. 위젯에서 돌릴 [매크로](MACROS.md)이고 받는 경로는 게임의 `--launch`와 같다. 종료 코드 0으로 끝나면 위젯이 1회 완료로 적는다 |
 
 ### 설정
 
