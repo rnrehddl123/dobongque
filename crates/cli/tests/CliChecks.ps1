@@ -1,5 +1,5 @@
 ﻿# Windows PowerShell 5.1 호환을 위해 이 파일은 UTF-8 BOM으로 저장한다.
-param([string]$Exe = (Join-Path $PSScriptRoot '..\..\..\dist\hw.exe'))
+param([string]$Exe = (Join-Path $PSScriptRoot '..\..\..\dist\dq.exe'))
 $ErrorActionPreference = 'Stop'
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
 $file = Join-Path ([IO.Path]::GetTempPath()) ("숙제 확인 " + [guid]::NewGuid() + ".json")

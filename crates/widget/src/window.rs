@@ -7,7 +7,7 @@ use crate::canvas::{Area, Canvas, Color, Item, difference};
 use crate::input::{Cursor, Input, Key};
 use crate::theme;
 use crate::ui::Frame;
-use homework_core::Theme;
+use dobongque_core::Theme;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io;
@@ -262,7 +262,7 @@ impl Kind {
     }
 }
 
-const CLASS: windows_sys::core::PCWSTR = w!("HomeworkWidget.Window");
+const CLASS: windows_sys::core::PCWSTR = w!("DobongQue.Window");
 
 pub struct Window(HWND);
 

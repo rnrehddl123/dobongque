@@ -1,19 +1,19 @@
 [package]
-name = "homework-widget"
+name = "dobongque-widget"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 description = "모바일 게임 숙제 위젯"
 
 [lib]
-name = "homework_widget"
+name = "dobongque_widget"
 
 [[bin]]
-name = "HomeworkWidget"
+name = "DobongQue"
 path = "src/main.rs"
 
 [dependencies]
-homework-core.workspace = true
+dobongque-core.workspace = true
 sha2.workspace = true
 # DirectWrite, 그림, 바로 가기는 COM이라 메서드를 감싼 windows를, 나머지 Win32는 가벼운 windows-sys를 쓴다.
 windows = { version = "0.101", features = [

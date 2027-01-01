@@ -1,6 +1,6 @@
 //! 명령줄 인수. 쓰지 않고 남은 옵션은 저장하기 전에 거부한다.
 
-use homework_core::{DateTime, Invalid};
+use dobongque_core::{DateTime, Invalid};
 
 type Result<T> = std::result::Result<T, Invalid>;
 

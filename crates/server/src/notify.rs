@@ -11,12 +11,12 @@ use crate::state::Korean;
 use crate::vault::Vault;
 use crate::worker::{Quit, Worker, outgoing};
 use crate::{Broken, lock};
-use homework_core::address::{Address, is_private};
-use homework_core::alerts::{self, Alert};
-use homework_core::stamina::Filling;
-use homework_core::templates::Templates;
-use homework_core::time::HOUR;
-use homework_core::{DateTime, Game, Invalid};
+use dobongque_core::address::{Address, is_private};
+use dobongque_core::alerts::{self, Alert};
+use dobongque_core::stamina::Filling;
+use dobongque_core::templates::Templates;
+use dobongque_core::time::HOUR;
+use dobongque_core::{DateTime, Game, Invalid};
 use hyper::StatusCode;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -283,7 +283,7 @@ struct TargetView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
-    /// 이 서버가 알림을 보내는지 (`HW_NOTIFY`)
+    /// 이 서버가 알림을 보내는지 (`DQ_NOTIFY`)
     enabled: bool,
     target: Option<TargetView>,
     reset_minutes: i32,
@@ -388,7 +388,8 @@ impl Settings {
                 code.added_at.is_some_and(|at| at > since && at <= now) && is_new(&key(game, &code.code))
             });
             let line = |(game, codes): (&Game, Vec<_>)| {
-                let keys = codes.iter().map(|code: &&homework_core::codes::RedeemCode| key(game, &code.code)).collect();
+                let keys =
+                    codes.iter().map(|code: &&dobongque_core::codes::RedeemCode| key(game, &code.code)).collect();
                 (alerts::code_line(game, &codes), keys)
             };
             add(alerts::CODES, found.into_iter().map(line).collect());
@@ -593,12 +594,12 @@ impl Notifier {
 mod tests {
     use super::*;
     use crate::accounts::Secret;
-    use homework_core::Task;
-    use homework_core::codes::RedeemCode;
-    use homework_core::ids::new_id;
-    use homework_core::json::{Json, to_wire};
-    use homework_core::stamina::Stamina;
-    use homework_core::time::MINUTE;
+    use dobongque_core::Task;
+    use dobongque_core::codes::RedeemCode;
+    use dobongque_core::ids::new_id;
+    use dobongque_core::json::{Json, to_wire};
+    use dobongque_core::stamina::Stamina;
+    use dobongque_core::time::MINUTE;
     use std::sync::mpsc::channel;
 
     const NOW: DateTime = DateTime::day(2026, 12, 24).plus(4 * HOUR + 30 * MINUTE);
@@ -879,7 +880,7 @@ mod tests {
     fn 보내는_사이_끊거나_바꾼_설정을_바로_따른다() {
         const OLD: &str = r#"{"target":{"kind":"ntfy","url":"https://ntfy.sh/old-topic"},"resetMinutes":1440}"#;
         const NEW: &str = r#"{"target":{"kind":"ntfy","url":"https://ntfy.sh/new-topic"}}"#;
-        let folder = std::env::temp_dir().join(format!("homework-notify-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-notify-{}", new_id()));
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         let accounts = Arc::new(Accounts::open(vault.clone()).unwrap());
         let shelf = Arc::new(Shelf::open(vault.clone()).unwrap());
@@ -955,7 +956,7 @@ mod tests {
 
     #[test]
     fn 서버가_꺼지면_남은_알림은_다시_켜졌을_때_보낸다() {
-        let folder = std::env::temp_dir().join(format!("homework-notify-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-notify-{}", new_id()));
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         let accounts = Arc::new(Accounts::open(vault.clone()).unwrap());
         let me = accounts.add("me", Secret::new("시험용 비밀번호"), |_| Ok(())).unwrap();
@@ -999,7 +1000,7 @@ mod tests {
 
     #[test]
     fn 계정마다_보내고_실패하면_쉬었다_보낸다() {
-        let folder = std::env::temp_dir().join(format!("homework-notify-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-notify-{}", new_id()));
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         let accounts = Arc::new(Accounts::open(vault.clone()).unwrap());
         let me = accounts.add("me", Secret::new("시험용 비밀번호"), |_| Ok(())).unwrap();

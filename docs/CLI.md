@@ -1,12 +1,12 @@
-# 명령줄 도구 hw.exe
+# 명령줄 도구 dq.exe
 
 위젯과 같은 숙제 파일을 명령으로 읽고 고친다. 서버에 연결된 위젯이 켜져 있으면 고친 것이 다음 동기화에서 서버에도 전달된다. 서버의 것을 바로 고치려면 `api` 명령으로 [HTTP API](API.md)를 부른다.
 
 ## 실행과 결과
 
-명령 형식은 `hw.exe [--data 경로] [--dry-run] 명령 [옵션]`이다. 모든 명령과 옵션은 `hw.exe --help`로도 볼 수 있다.
+명령 형식은 `dq.exe [--data 경로] [--dry-run] 명령 [옵션]`이다. 모든 명령과 옵션은 `dq.exe --help`로도 볼 수 있다.
 
-- `--data`를 적지 않으면 위젯이 쓰는 `%APPDATA%\HomeworkWidget\data.json`을 읽고 고친다. `--dry-run`은 저장하지 않고 결과만 보여 준다.
+- `--data`를 적지 않으면 위젯이 쓰는 `%APPDATA%\DobongQue\data.json`을 읽고 고친다. `--dry-run`은 저장하지 않고 결과만 보여 준다.
 - 성공 시 종료 코드 0과 stdout의 JSON 한 개를 돌려준다. 실패 시 종료 코드 1과 stderr의 `{"error":"한국어 오류 설명"}`을 돌려준다.
 - 파이프에서는 한글이 `\uXXXX` 형태로 이스케이프될 수 있다. `ConvertFrom-Json`으로 읽으면 원문이 복원된다. PowerShell 5.1과 7 모두 같은 방법으로 쓴다.
 
@@ -21,7 +21,7 @@
 위에서부터 차례로 실행할 수 있다. 이 PC의 숙제를 건드리지 않게 먼저 임시 경로를 정하고 다음 함수를 정의한다. 모든 명령은 `crates\cli\tests\CliChecks.ps1`에서 시험한다.
 
 ```powershell
-$Exe = (Resolve-Path .\hw.exe).Path      # 직접 빌드했으면 .\target\release\hw.exe
+$Exe = (Resolve-Path .\dq.exe).Path      # 직접 빌드했으면 .\target\release\dq.exe
 $file = Join-Path ([IO.Path]::GetTempPath()) ("숙제 확인 " + [guid]::NewGuid() + ".json")
 $calendar = "$file.ics"
 $list = "$file.events"
@@ -110,7 +110,7 @@ Invoke-Homework events-import --file $list
 
 ### 리딤코드와 행동력
 
-코드는 서버의 관리자가 적거나 서버가 [모으면](SOURCES.md#리딤코드) 템플릿과 함께 온다. `hw.exe`는 마지막으로 받은 것을 보여 주므로 서버에 연결된 적이 없으면 비어 있다. 코드를 게임에 넣어 주지는 않는다.
+코드는 서버의 관리자가 적거나 서버가 [모으면](SOURCES.md#리딤코드) 템플릿과 함께 온다. `dq.exe`는 마지막으로 받은 것을 보여 주므로 서버에 연결된 적이 없으면 비어 있다. 코드를 게임에 넣어 주지는 않는다.
 
 ```powershell
 Invoke-Homework codes --game $galaxy --unused

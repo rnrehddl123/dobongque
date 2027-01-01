@@ -1,4 +1,4 @@
-//! 데이터 폴더의 파일을 HW_DATA_KEY로 암호화해 저장한다 (XChaCha20-Poly1305).
+//! 데이터 폴더의 파일을 DQ_DATA_KEY로 암호화해 저장한다 (XChaCha20-Poly1305).
 //!
 //! 파일 이름도 함께 인증하므로 한 계정의 파일을 다른 계정 자리에 옮겨 놓으면 열리지 않고,
 //! 내용이 한 바이트라도 바뀌면 읽기를 거부한다.
@@ -6,9 +6,9 @@
 use crate::Broken;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use dobongque_core::ids::new_id;
+use dobongque_core::json::to_wire;
 use hmac::{Hmac, Mac};
-use homework_core::ids::new_id;
-use homework_core::json::to_wire;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::Sha256;
@@ -28,7 +28,7 @@ impl Vault {
     /// `key`는 64자리 16진수다.
     pub fn open(folder: PathBuf, key: Option<&str>) -> Result<Self, Broken> {
         let master = key.and_then(parse_key).ok_or_else(|| {
-            Broken("HW_DATA_KEY에 64자리 16진수 키를 설정하세요. openssl rand -hex 32로 만들 수 있습니다.".into())
+            Broken("DQ_DATA_KEY에 64자리 16진수 키를 설정하세요. openssl rand -hex 32로 만들 수 있습니다.".into())
         })?;
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
@@ -42,6 +42,7 @@ impl Vault {
     }
 
     /// 용도마다 다른 키. 한 키가 드러나도 다른 키나 원래 키를 알 수 없다.
+    /// "homework/"는 전의 프로그램 이름이지만 바꾸면 저장된 파일이 열리지 않는다.
     pub fn key(&self, purpose: &str) -> [u8; 32] {
         keyed_hash(&self.master, &["homework/", purpose])
     }
@@ -66,7 +67,7 @@ impl Vault {
         let plain = self
             .cipher()
             .decrypt(&nonce, payload)
-            .map_err(|_| Broken(format!("{name}을 열 수 없습니다. HW_DATA_KEY가 저장할 때와 같은지 확인하세요.")))?;
+            .map_err(|_| Broken(format!("{name}을 열 수 없습니다. DQ_DATA_KEY가 저장할 때와 같은지 확인하세요.")))?;
         serde_json::from_slice(&plain).map(Some).map_err(|e| Broken(format!("{name}의 내용이 잘못되었습니다. {e}")))
     }
 

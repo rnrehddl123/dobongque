@@ -1,25 +1,25 @@
 //! 위젯 화면을 창 없이 PNG로 찍는다. 이전 버전의 그림과 비교하거나 배치를 바꾼 뒤 확인할 때 쓴다.
 //!
-//! `cargo run -p homework-widget --example shots -- 데이터파일 출력폴더 [배율] [시각] [en]`. `en`을 붙이면 영어 화면을 찍는다.
+//! `cargo run -p dobongque-widget --example shots -- 데이터파일 출력폴더 [배율] [시각] [en]`. `en`을 붙이면 영어 화면을 찍는다.
 
-use homework_core::codes::RedeemCode;
-use homework_core::ops::TaskOptions;
-use homework_core::stamina::Stamina;
-use homework_core::store::Store;
-use homework_core::templates::Templates;
-use homework_core::{DateTime, Language, TaskKind, Theme};
-use homework_widget::action::{Action, Field, FormAction, Menu};
-use homework_widget::canvas::{Area, Canvas, Color};
-use homework_widget::forms::{CodesForm, Form, GameForm, PresetForm, RemoveForm, ServerForm, StaminaForm, TaskForm};
-use homework_widget::input::{Input, Key};
-use homework_widget::lang;
-use homework_widget::menu::{self, OpenMenu};
-use homework_widget::state::{State, SyncState, SyncStatus};
-use homework_widget::text::Fonts;
-use homework_widget::theme::{self, Icons};
-use homework_widget::tray::Badge;
-use homework_widget::ui::{Frame, Tools};
-use homework_widget::view::{self, Look};
+use dobongque_core::codes::RedeemCode;
+use dobongque_core::ops::TaskOptions;
+use dobongque_core::stamina::Stamina;
+use dobongque_core::store::Store;
+use dobongque_core::templates::Templates;
+use dobongque_core::{DateTime, Language, TaskKind, Theme};
+use dobongque_widget::action::{Action, Field, FormAction, Menu};
+use dobongque_widget::canvas::{Area, Canvas, Color};
+use dobongque_widget::forms::{CodesForm, Form, GameForm, PresetForm, RemoveForm, ServerForm, StaminaForm, TaskForm};
+use dobongque_widget::input::{Input, Key};
+use dobongque_widget::lang;
+use dobongque_widget::menu::{self, OpenMenu};
+use dobongque_widget::state::{State, SyncState, SyncStatus};
+use dobongque_widget::text::Fonts;
+use dobongque_widget::theme::{self, Icons};
+use dobongque_widget::tray::Badge;
+use dobongque_widget::ui::{Frame, Tools};
+use dobongque_widget::view::{self, Look};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;

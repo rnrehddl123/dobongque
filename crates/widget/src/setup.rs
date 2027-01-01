@@ -4,8 +4,8 @@
 //! Windows는 켜져 있는 실행 파일을 지우거나 덮어쓰지 못하게 하지만 이름은 바꾸게 해 준다. 그래서 쓰던 것을 비켜 두고 새것을 놓는다.
 
 use crate::window::wide;
-use homework_core::ids::new_id;
-use homework_core::version::Version;
+use dobongque_core::ids::new_id;
+use dobongque_core::version::Version;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,8 +23,8 @@ use windows_sys::Win32::System::Registry::*;
 /// 이전 위젯이 끝나기를 기다렸다가 그 자리를 잇는 실행 옵션
 pub const REPLACE: &str = "--replace";
 pub const UNINSTALL: &str = "--uninstall";
-const FILE: &str = "HomeworkWidget.exe";
-const NAME: &str = "HomeworkWidget";
+const FILE: &str = "DobongQue.exe";
+const NAME: &str = "DobongQue";
 /// 2.8.1까지 쓰던 이름의 바로 가기
 const OLD_SHORTCUT: &str = "숙제 위젯.lnk";
 
@@ -152,9 +152,9 @@ pub fn replace(program: &Path, bytes: &[u8], arguments: impl Iterator<Item = OsS
     }
 }
 
-/// `hw.exe`와 나란히 둔 위젯은 둘을 함께 바꿔야 하므로 스스로 바꾸지 않는다.
+/// `dq.exe`와 나란히 둔 위젯은 둘을 함께 바꿔야 하므로 스스로 바꾸지 않는다.
 pub fn can_replace(program: &Path) -> bool {
-    !program.with_file_name("hw.exe").exists()
+    !program.with_file_name("dq.exe").exists()
 }
 
 /// 시작 메뉴의 바로 가기.
@@ -291,8 +291,8 @@ mod tests {
     impl Trial {
         fn new() -> Self {
             let id = new_id();
-            let root = env::temp_dir().join(format!("homework-setup-{id}"));
-            let key = format!(r"Software\HomeworkWidget-test-{id}");
+            let root = env::temp_dir().join(format!("dobongque-setup-{id}"));
+            let key = format!(r"Software\DobongQue-test-{id}");
             fs::create_dir(&root).unwrap();
             let places = Places {
                 program: root.join("설치 폴더").join(FILE),
@@ -425,7 +425,7 @@ mod tests {
         fs::create_dir(program.with_extension("new")).unwrap();
         assert!(replace(&program, b"x", std::iter::empty()).is_err());
         assert_eq!(fs::read_to_string(&program).unwrap(), "쓰던 것");
-        trial.received("hw.exe", "");
+        trial.received("dq.exe", "");
         assert!(!can_replace(&program));
     }
 }

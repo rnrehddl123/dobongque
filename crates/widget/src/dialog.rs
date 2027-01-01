@@ -241,9 +241,9 @@ mod tests {
     use super::*;
     use crate::forms::{PresetForm, RemoveForm, StaminaForm, TaskForm};
     use crate::ui::tests::tools;
-    use homework_core::presets::PRESETS;
-    use homework_core::stamina::Stamina;
-    use homework_core::{AppData, DateTime, Game, Task, TaskKind};
+    use dobongque_core::presets::PRESETS;
+    use dobongque_core::stamina::Stamina;
+    use dobongque_core::{AppData, DateTime, Game, Task, TaskKind};
 
     fn state() -> State {
         let task = Task { id: "t".into(), name: "보스".into(), kind: TaskKind::Weekly, target: 3, ..Task::default() };
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn 요일은_누르고_날짜는_적는다() {
-        use homework_core::Weekday;
+        use dobongque_core::Weekday;
         let mut desk = Desk::new(|state| Form::Task(TaskForm::edit(state, "t").unwrap()));
         let places = |desk: &Desk, action| desk.dialog.frame.place(&Action::Form(action)).is_some();
         assert!(!places(&desk, FormAction::Type(Field::Day)));

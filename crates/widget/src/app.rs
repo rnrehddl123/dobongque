@@ -22,15 +22,15 @@ use crate::ui::{Frame, Tools};
 use crate::view;
 use crate::window::{self, Event, Kind, Surface, WAKE, Window, wide};
 use crate::{autostart, font, lang, launch, picture, place, setup};
-use homework_core::address::Address;
-use homework_core::client::{Failure, FailureKind, SyncSettings};
-use homework_core::origin;
-use homework_core::store::Store;
-use homework_core::sync::rebase;
-use homework_core::templates::Templates;
-use homework_core::time::{MINUTE, SECOND};
-use homework_core::version::Version;
-use homework_core::{AppData, DateTime};
+use dobongque_core::address::Address;
+use dobongque_core::client::{Failure, FailureKind, SyncSettings};
+use dobongque_core::origin;
+use dobongque_core::store::Store;
+use dobongque_core::sync::rebase;
+use dobongque_core::templates::Templates;
+use dobongque_core::time::{MINUTE, SECOND};
+use dobongque_core::version::Version;
+use dobongque_core::{AppData, DateTime};
 use std::borrow::Cow;
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -1617,9 +1617,9 @@ mod tests {
     use super::*;
     use crate::action::FormAction;
     use crate::file::tests::Folder;
-    use homework_core::presets::PRESETS;
-    use homework_core::stamina::Stamina;
-    use homework_core::{Game, Language, SyncCheckpoint, Task, TaskKind};
+    use dobongque_core::presets::PRESETS;
+    use dobongque_core::stamina::Stamina;
+    use dobongque_core::{Game, Language, SyncCheckpoint, Task, TaskKind};
 
     /// 창을 보이거나 트레이에 넣지 않고 만든 위젯.
     fn app(store: &Store) -> App {
@@ -1800,7 +1800,7 @@ mod tests {
     fn 새_위젯은_누르면_한_번만_받고_창을_닫은_뒤에_바꾼다() {
         let (folder, store) = Folder::new();
         let mut app = app(&store);
-        let program = folder.path().join("HomeworkWidget.exe");
+        let program = folder.path().join("DobongQue.exe");
         std::fs::write(&program, "쓰던 것").unwrap();
         app.program = Some(program.clone());
         // 연결할 수 없는 주소라 서버의 대답은 오지 않는다.
@@ -1959,10 +1959,10 @@ mod tests {
         app.settle();
         app.paint();
         let light = backs(&app);
-        assert!(theme::current() == homework_core::Theme::Light && light.1 == theme::dialog() && light.1 != dark.1);
+        assert!(theme::current() == dobongque_core::Theme::Light && light.1 == theme::dialog() && light.1 != dark.1);
         assert!(light.0 != dark.0 && app.layer.alpha == 178);
         let saved = store.reload().unwrap().0;
-        assert_eq!((saved.opacity, saved.theme), (70, homework_core::Theme::Light));
+        assert_eq!((saved.opacity, saved.theme), (70, dobongque_core::Theme::Light));
         // 명령줄에서 바꿔도 따라가고, 다시 켜도 그대로다.
         let mut theirs = saved;
         theirs.opacity = 100;
@@ -1971,9 +1971,9 @@ mod tests {
         app.settle();
         assert_eq!(app.layer.alpha, 255);
         drop(app);
-        theme::set(homework_core::Theme::Dark);
+        theme::set(dobongque_core::Theme::Dark);
         self::app(&store);
-        assert_eq!(theme::current(), homework_core::Theme::Light);
+        assert_eq!(theme::current(), dobongque_core::Theme::Light);
     }
 
     #[test]

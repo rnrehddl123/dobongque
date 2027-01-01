@@ -5,13 +5,15 @@ mod arguments;
 mod help;
 
 use arguments::Arguments;
-use homework_core::candidates::{self, Owner};
-use homework_core::json::{Json, to_ascii_wire, to_wire};
-use homework_core::ops::{GameOptions, TaskOptions, WidgetSettings};
-use homework_core::stamina::{self, Stamina, StaminaKind};
-use homework_core::store::{Store, StoreError, decode};
-use homework_core::templates::Templates;
-use homework_core::{DateTime, Game, Homework, Invalid, Language, Task, TaskKind, Theme, Weekday, codes, icon, import};
+use dobongque_core::candidates::{self, Owner};
+use dobongque_core::json::{Json, to_ascii_wire, to_wire};
+use dobongque_core::ops::{GameOptions, TaskOptions, WidgetSettings};
+use dobongque_core::stamina::{self, Stamina, StaminaKind};
+use dobongque_core::store::{Store, StoreError, decode};
+use dobongque_core::templates::Templates;
+use dobongque_core::{
+    DateTime, Game, Homework, Invalid, Language, Task, TaskKind, Theme, Weekday, codes, icon, import,
+};
 use serde::Serialize;
 use serde_json::json;
 use std::error::Error;

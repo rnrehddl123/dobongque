@@ -20,9 +20,9 @@
 ```
 
 ```sh
-cd /opt/containers/homework
+cd /opt/containers/dobongque
 install -m 600 -o 1654 -g 1654 sources.json data/sources.json   # 컨테이너의 사용자가 읽을 수 있어야 한다
-docker compose restart homework
+docker compose restart dobongque
 ```
 
 | 항목 | 내용 |
@@ -60,14 +60,14 @@ docker compose restart homework
 기간이 틀리면 숙제를 놓치므로 저절로 넣지 않는다. 받아 둔 `.ics` 파일에서 후보를 보고, 공지와 견준 것만 넣는다.
 
 ```powershell
-$found = (.\hw.exe events-read --ics 받은달력.ics --preset harbor --category 'Harbor,Event' | ConvertFrom-Json).result
+$found = (.\dq.exe events-read --ics 받은달력.ics --preset harbor --category 'Harbor,Event' | ConvertFrom-Json).result
 $found.events | Format-Table key, name, start, startTime, end, endTime, url
 $found.skipped                                     # 읽지 못한 일정과 까닭
 $picked = @($found.events | Where-Object key -in 'ev-winter', 'ev-gift')
 ConvertTo-Json -Depth 5 @{ events = $picked } | Set-Content -Encoding utf8 events.json
-.\hw.exe --dry-run events-import --file events.json
-.\hw.exe events-import --file events.json          # 내 목록에
-.\hw.exe api --method POST --path /api/events/templates --file events.json   # 관리자는 템플릿에
+.\dq.exe --dry-run events-import --file events.json
+.\dq.exe events-import --file events.json          # 내 목록에
+.\dq.exe api --method POST --path /api/events/templates --file events.json   # 관리자는 템플릿에
 ```
 
 - `--category`에 적은 분류가 모두 붙은 일정만 고른다. 대소문자까지 같아야 하고, 달력에 있는 분류는 `categories`에 나온다. PowerShell에서는 쉼표가 있으면 따옴표로 묶는다.
@@ -80,7 +80,7 @@ ConvertTo-Json -Depth 5 @{ events = $picked } | Set-Content -Encoding utf8 event
 문서가 있는 API처럼 형식이 다른 곳은 그것을 읽는 스크립트를 따로 만들고 결과만 넘긴다. 이 저장소는 고치지 않아도 된다.
 
 - 결과를 위의 `json` 형식으로 만들어 HTTPS로 내주고, 그 주소를 `sources.json`에 적는다.
-- 관리자로 로그인한 위젯이 있는 PC에서는 `hw.exe api`로 보내도 된다. 코드는 `POST /api/presets/{presetId}/codes`로 하나씩, 일정은 `POST /api/events/templates`로 한꺼번에 보낸다.
+- 관리자로 로그인한 위젯이 있는 PC에서는 `dq.exe api`로 보내도 된다. 코드는 `POST /api/presets/{presetId}/codes`로 하나씩, 일정은 `POST /api/events/templates`로 한꺼번에 보낸다.
 
 널리 쓰이는 공개 형식이면 `collect.rs`의 `Format`에 이름을 더하고 `Format::read`에서 읽는다. 이 함수는 받은 글만 다루므로 인터넷 없이 시험한다. 모르는 모양은 빈 목록이 아니라 오류로 돌려준다. 그래야 전에 모은 코드가 남는다. 시험에는 가상의 게임과 `example.com`을 쓴다.
 

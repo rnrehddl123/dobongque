@@ -1,5 +1,5 @@
 [package]
-name = "homework-core"
+name = "dobongque-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

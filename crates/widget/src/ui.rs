@@ -7,7 +7,7 @@ use crate::canvas::{Area, Color, Item, Paint, Shape};
 use crate::strip::Tabs;
 use crate::text::{Font, Fonts, LINE};
 use crate::theme::{self, Icons};
-use homework_core::Game;
+use dobongque_core::Game;
 use std::borrow::Cow;
 
 /// 화면에 놓은 자리 하나. 겹치면 나중에 놓은 것이 위에 있다.
@@ -525,7 +525,7 @@ pub mod tests {
             ui.fill(Area::new(0, i * 20, 50, 20), 0.0, theme::text());
             ui.spot(
                 Area::new(0, i * 20, 50, 20),
-                Action::PickDay(homework_core::DateTime::day(2026, 1, i as u32 + 1)),
+                Action::PickDay(dobongque_core::DateTime::day(2026, 1, i as u32 + 1)),
                 "",
             );
         }

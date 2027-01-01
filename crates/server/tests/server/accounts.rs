@@ -120,10 +120,10 @@ fn 다른_탭에서_계정이_바뀌면_옛_화면의_요청은_거부한다() {
     let first = server.login("me", &password);
     let state = first.get("/api/state");
     let id = text(&state["accountId"]);
-    let same = server.login("me", &password).with("X-Homework-Account", id);
+    let same = server.login("me", &password).with("X-DobongQue-Account", id);
     assert_eq!(same.get("/api/state")["accountId"], id);
     let friend = server.login("friend", &server.add_user(&["friend"]));
-    let stale = friend.with("X-Homework-Account", id);
+    let stale = friend.with("X-DobongQue-Account", id);
     stale.fail("GET", "/api/state", Value::Null, 401);
     stale.fail("POST", "/api/games", json!({ "name": "이전 계정의 게임" }), 401);
     stale.fail("POST", "/api/logout", Value::Null, 401);
@@ -200,7 +200,7 @@ fn 저장한_파일에서_내용을_알아볼_수_없다() {
     // 키가 다르면 새로 시작하지 않고 멈추며, 원래 키로는 그대로 열린다.
     let key = std::mem::replace(&mut server.key, "0".repeat(64));
     let (ok, message) = server.run(&[]);
-    assert!(!ok && message.contains("HW_DATA_KEY"), "{message}");
+    assert!(!ok && message.contains("DQ_DATA_KEY"), "{message}");
     assert_eq!(server.files(), files);
     server.key = key;
     server.start();
@@ -282,12 +282,12 @@ fn 계정이_없던_이전_버전의_데이터를_옮긴다() {
 fn 잘못된_설정으로_시작하지_않는다() {
     let server = Server::new();
     for (name, value) in [
-        ("HW_DATA_KEY", ""),
-        ("HW_DATA_KEY", "짧은 키"),
-        ("HW_DATA_KEY", &"g".repeat(64)),
-        ("HW_TRUSTED_PROXY", "proxy"),
-        ("HW_LISTEN", "8080"),
-        ("HW_SIGNUP", "maybe"),
+        ("DQ_DATA_KEY", ""),
+        ("DQ_DATA_KEY", "짧은 키"),
+        ("DQ_DATA_KEY", &"g".repeat(64)),
+        ("DQ_TRUSTED_PROXY", "proxy"),
+        ("DQ_LISTEN", "8080"),
+        ("DQ_SIGNUP", "maybe"),
     ] {
         let output = server.command(&[]).env(name, value).output().unwrap();
         let message = String::from_utf8(output.stderr).unwrap();

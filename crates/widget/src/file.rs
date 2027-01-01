@@ -1,10 +1,10 @@
 //! 숙제 파일. 위젯이 떠 있는 동안 명령줄 도구가 파일을 바꿔도 양쪽의 변경을 모두 살린다.
 
 use crate::state::State;
-use homework_core::store::{Store, StoreError, Version};
-use homework_core::sync::{SyncRequest, merge};
-use homework_core::templates::Templates;
-use homework_core::{AppData, DateTime, SyncCheckpoint, presets};
+use dobongque_core::store::{Store, StoreError, Version};
+use dobongque_core::sync::{SyncRequest, merge};
+use dobongque_core::templates::Templates;
+use dobongque_core::{AppData, DateTime, SyncCheckpoint, presets};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -184,8 +184,8 @@ fn combine(saved: &AppData, mine: &AppData, theirs: &AppData) -> AppData {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use homework_core::ids::new_id;
-    use homework_core::{Game, Task, Theme};
+    use dobongque_core::ids::new_id;
+    use dobongque_core::{Game, Task, Theme};
     use std::fs;
 
     const NOW: DateTime = DateTime::day(2026, 12, 24);
@@ -195,7 +195,7 @@ pub mod tests {
 
     impl Folder {
         pub fn new() -> (Self, Store) {
-            let path = std::env::temp_dir().join(format!("homework-widget-{}", new_id()));
+            let path = std::env::temp_dir().join(format!("dobongque-widget-{}", new_id()));
             let store = Store::new(path.join("data.json")).unwrap();
             (Self(path), store)
         }

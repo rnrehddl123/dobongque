@@ -1,7 +1,7 @@
 use crate::support::*;
-use homework_core::DateTime;
-use homework_core::clock::last_daily;
-use homework_core::time::{HOUR, SECOND};
+use dobongque_core::DateTime;
+use dobongque_core::clock::last_daily;
+use dobongque_core::time::{HOUR, SECOND};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::Read;
@@ -56,7 +56,7 @@ fn 로그인하지_않으면_모두_거부한다() {
     let token = server.token("me", &password);
     guest.bearer(&token).get("/api/state");
     // 쿠키와 토큰은 서로 바꿔 쓸 수 없다.
-    guest.with("Cookie", format!("hw_session={token}")).fail("GET", "/api/state", NONE, 401);
+    guest.with("Cookie", format!("dq_session={token}")).fail("GET", "/api/state", NONE, 401);
     for wrong in ["", "x", &"0".repeat(64), &token[1..]] {
         guest.bearer(wrong).fail("GET", "/api/state", NONE, 401);
     }
@@ -121,12 +121,12 @@ fn 위젯을_내려받는다() {
     fs::create_dir(server.widgets()).unwrap();
     me.fail("GET", "/api/widget/download", NONE, 404);
     let put = |name: &str, bytes: &[u8]| fs::write(server.widgets().join(name), bytes).unwrap();
-    put("HomeworkWidget-2.9.0.exe", b"old");
-    put("HomeworkWidget-2.10.0.exe", b"MZ\0new");
-    for other in ["HomeworkWidget-9.0.0.exe.part", "HomeworkWidget-x.exe", "HomeworkWidget.exe", "hw-9.0.0.exe"] {
+    put("DobongQue-2.9.0.exe", b"old");
+    put("DobongQue-2.10.0.exe", b"MZ\0new");
+    for other in ["DobongQue-9.0.0.exe.part", "DobongQue-x.exe", "DobongQue.exe", "dq-9.0.0.exe"] {
         put(other, b"other");
     }
-    fs::create_dir(server.widgets().join("HomeworkWidget-9.9.9.exe")).unwrap();
+    fs::create_dir(server.widgets().join("DobongQue-9.9.9.exe")).unwrap();
     let hash = "b85ba0bf455eb6c1e0b6a2d4b6017940eac8bf3a334abedb733733410a6181be";
     assert_eq!(me.get("/api/widget"), json!({ "version": "2.10.0", "size": 6, "sha256": hash }));
     let file = me.raw("GET", "/api/widget/download", "");
@@ -135,7 +135,7 @@ fn 위젯을_내려받는다() {
     let origin = |body: &[u8]| {
         let path = server.data("received.exe");
         fs::write(&path, body).unwrap();
-        let url = homework_core::origin::read(&path).unwrap();
+        let url = dobongque_core::origin::read(&path).unwrap();
         fs::remove_file(path).unwrap();
         url
     };
@@ -144,9 +144,9 @@ fn 위젯을_내려받는다() {
     assert_eq!(origin(&named.body).as_deref(), Some("http://home.example:8080"));
     let odd = me.with("Host", "u:p@home.example").raw("GET", "/api/widget/download", "");
     assert_eq!(origin(&odd.body), None);
-    assert_eq!(file.header("content-disposition"), Some("attachment; filename=\"HomeworkWidget.exe\""));
+    assert_eq!(file.header("content-disposition"), Some("attachment; filename=\"DobongQue.exe\""));
     assert_eq!(file.header("content-type"), Some("application/octet-stream"));
-    fs::remove_file(server.widgets().join("HomeworkWidget-2.10.0.exe")).unwrap();
+    fs::remove_file(server.widgets().join("DobongQue-2.10.0.exe")).unwrap();
     assert_eq!(me.get("/api/widget")["version"], "2.9.0", "빼면 이전 것으로 돌아간다");
 }
 
@@ -165,7 +165,7 @@ fn 쿠키와_다른_출처의_요청() {
     let login = forwarded.send("POST", "/api/login", Some(&body));
     let cookie = login.header("set-cookie").unwrap().to_owned();
     assert_eq!(login.status, 204);
-    for part in ["hw_session=", "Max-Age=2592000", "Path=/api", "HttpOnly", "SameSite=Strict"] {
+    for part in ["dq_session=", "Max-Age=2592000", "Path=/api", "HttpOnly", "SameSite=Strict"] {
         assert!(cookie.contains(part), "{cookie}");
     }
     assert!(!cookie.contains("Secure"));
@@ -199,7 +199,7 @@ fn 쿠키와_다른_출처의_요청() {
     server.agent("me", &password).with("Origin", "https://other.example").post("/api/upgrade");
 
     let out = me.with("Sec-Fetch-Site", "same-origin").send("POST", "/api/logout", None);
-    assert!(out.status == 204 && out.header("set-cookie").unwrap().starts_with("hw_session=; Max-Age=0;"));
+    assert!(out.status == 204 && out.header("set-cookie").unwrap().starts_with("dq_session=; Max-Age=0;"));
     me.fail("GET", "/api/state", NONE, 401);
 }
 
@@ -694,7 +694,7 @@ fn 초기화_시각을_지나면_버전이_오른다() {
 #[test]
 fn 상태_확인_명령() {
     let (server, _) = Server::with_user();
-    let ask = |listen: &str| server.command(&["health"]).env("HW_LISTEN", listen).output().unwrap();
+    let ask = |listen: &str| server.command(&["health"]).env("DQ_LISTEN", listen).output().unwrap();
     let port = server.url().rsplit(':').next().unwrap().to_owned();
     // 컨테이너 안에서는 모든 주소에서 듣는다.
     for address in ["127.0.0.1", "0.0.0.0"] {

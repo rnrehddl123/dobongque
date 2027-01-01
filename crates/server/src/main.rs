@@ -79,13 +79,13 @@ fn setting(name: &str) -> Option<String> {
 }
 
 fn open_vault() -> Result<Arc<Vault>, Broken> {
-    let folder = PathBuf::from(setting("HW_DATA_DIR").unwrap_or_else(|| "server-data".into()));
-    Ok(Arc::new(Vault::open(folder, setting("HW_DATA_KEY").as_deref())?))
+    let folder = PathBuf::from(setting("DQ_DATA_DIR").unwrap_or_else(|| "server-data".into()));
+    Ok(Arc::new(Vault::open(folder, setting("DQ_DATA_KEY").as_deref())?))
 }
 
 fn address() -> Result<SocketAddr, Broken> {
-    let text = setting("HW_LISTEN").unwrap_or_else(|| "127.0.0.1:8080".into());
-    text.parse().map_err(|_| Broken(format!("HW_LISTEN은 127.0.0.1:8080처럼 적으세요. 입력값은 '{text}'입니다.")))
+    let text = setting("DQ_LISTEN").unwrap_or_else(|| "127.0.0.1:8080".into());
+    text.parse().map_err(|_| Broken(format!("DQ_LISTEN은 127.0.0.1:8080처럼 적으세요. 입력값은 '{text}'입니다.")))
 }
 
 fn main() -> ExitCode {
@@ -95,7 +95,7 @@ fn main() -> ExitCode {
         [] => serve(),
         ["health"] => health(),
         ["user", ..] => return command::run(&args[1..]),
-        _ => Err(Broken(format!("사용법: homework-server | homework-server health | {}", command::USAGE))),
+        _ => Err(Broken(format!("사용법: dobongque-server | dobongque-server health | {}", command::USAGE))),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -109,10 +109,10 @@ fn main() -> ExitCode {
 fn serve() -> Result<(), Broken> {
     let vault = open_vault()?;
     let accounts = Arc::new(Accounts::open(vault.clone())?);
-    let proxy = setting("HW_TRUSTED_PROXY")
-        .map(|text| text.parse::<IpAddr>().map_err(|_| Broken("HW_TRUSTED_PROXY에는 IP 주소 하나만 적으세요.".into())))
+    let proxy = setting("DQ_TRUSTED_PROXY")
+        .map(|text| text.parse::<IpAddr>().map_err(|_| Broken("DQ_TRUSTED_PROXY에는 IP 주소 하나만 적으세요.".into())))
         .transpose()?;
-    let command = "docker compose run --rm homework user add 아이디";
+    let command = "docker compose run --rm dobongque user add 아이디";
     if accounts.all()?.is_empty() {
         eprintln!("계정이 없습니다. 만들기: {command}");
     }
@@ -121,9 +121,9 @@ fn serve() -> Result<(), Broken> {
     }
     let options = Options {
         proxy,
-        signup: switch("HW_SIGNUP")?,
-        notify: switch("HW_NOTIFY")?,
-        widgets: setting("HW_CLIENT_DIR").map(PathBuf::from),
+        signup: switch("DQ_SIGNUP")?,
+        notify: switch("DQ_NOTIFY")?,
+        widgets: setting("DQ_CLIENT_DIR").map(PathBuf::from),
     };
     let app = Arc::new(App::new(vault, accounts, options)?);
     let address = address()?;
@@ -252,7 +252,7 @@ fn health() -> Result<(), Broken> {
 mod tests {
     use super::*;
     use accounts::Secret;
-    use homework_core::ids::new_id;
+    use dobongque_core::ids::new_id;
 
     /// 요청을 보내고 연결이 끊길 때까지 받은 것.
     fn ask(address: SocketAddr, request: String) -> String {
@@ -266,7 +266,7 @@ mod tests {
 
     /// 서버를 켜고 `during`을 부른 뒤 끈다. 끄는 데 걸린 시간을 돌려준다.
     fn run(during: impl FnOnce(SocketAddr, &str)) -> Duration {
-        let folder = std::env::temp_dir().join(format!("homework-stop-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-stop-{}", new_id()));
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         let accounts = Arc::new(Accounts::open(vault.clone()).unwrap());
         accounts.add("me", Secret::new("시험용 비밀번호"), |_| Ok(())).unwrap();

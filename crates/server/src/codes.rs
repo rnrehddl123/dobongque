@@ -1,8 +1,8 @@
 //! 리딤코드. 서버가 모은 것과 관리자가 적은 것을 템플릿과 따로 저장하고, 보낼 때 붙인다.
 
-use homework_core::DateTime;
-use homework_core::codes::{MAX_CODES, RedeemCode};
-use homework_core::presets::GamePreset;
+use dobongque_core::DateTime;
+use dobongque_core::codes::{MAX_CODES, RedeemCode};
+use dobongque_core::presets::GamePreset;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -43,7 +43,7 @@ pub fn keep_dates(old: &[RedeemCode], new: Vec<RedeemCode>, now: DateTime) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use homework_core::templates::Templates;
+    use dobongque_core::templates::Templates;
 
     fn code(text: &str, rewards: &str, verified: bool) -> RedeemCode {
         RedeemCode {
@@ -82,7 +82,7 @@ mod tests {
         };
         codes.attach(&mut games);
         let harbor = games.iter().find(|game| game.id == "harbor").unwrap();
-        homework_core::codes::check(&harbor.codes).unwrap();
+        dobongque_core::codes::check(&harbor.codes).unwrap();
         assert_eq!((harbor.codes[98].code.as_str(), harbor.codes[99].code.as_str()), ("W99", "F0"));
     }
 }

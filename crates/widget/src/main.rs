@@ -1,19 +1,19 @@
 //! 도봉퀘 위젯.
 //!
-//! `HomeworkWidget.exe [--data 경로]`. 경로를 주면 그 파일을 쓰는 위젯이 평소 위젯과 따로 뜬다.
+//! `DobongQue.exe [--data 경로]`. 경로를 주면 그 파일을 쓰는 위젯이 평소 위젯과 따로 뜬다.
 //! 웹에서 받은 것을 처음 켜면 이 PC에 설치할지 묻는다. `--uninstall`은 설치한 것을 지운다.
 
 #![windows_subsystem = "windows"]
 
-use homework_core::origin;
-use homework_core::store::Store;
-use homework_core::version::Version;
-use homework_core::{DateTime, tr, trf};
-use homework_widget::app::App;
-use homework_widget::lang;
-use homework_widget::setup::{self, Places, Plan};
-use homework_widget::text::Fonts;
-use homework_widget::window::wide;
+use dobongque_core::origin;
+use dobongque_core::store::Store;
+use dobongque_core::version::Version;
+use dobongque_core::{DateTime, tr, trf};
+use dobongque_widget::app::App;
+use dobongque_widget::lang;
+use dobongque_widget::setup::{self, Places, Plan};
+use dobongque_widget::text::Fonts;
+use dobongque_widget::window::wide;
 use sha2::{Digest, Sha256};
 use std::error::Error;
 use std::fs::{self, File};
@@ -123,7 +123,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 /// 이 숙제 파일의 위젯이 될 자리를 끝날 때까지 잡는다. 다른 위젯이 `wait`밀리초 안에 비키지 않으면 false.
 fn claim(suffix: &str, wait: u32) -> bool {
     unsafe {
-        let mutex = CreateMutexW(null(), 1, wide(&format!("HomeworkWidget.SingleInstance{suffix}")).as_ptr());
+        let mutex = CreateMutexW(null(), 1, wide(&format!("DobongQue.SingleInstance{suffix}")).as_ptr());
         // 핸들은 이 프로그램이 끝날 때 닫힌다.
         GetLastError() != ERROR_ALREADY_EXISTS
             || matches!(WaitForSingleObject(mutex, wait), WAIT_OBJECT_0 | WAIT_ABANDONED)
@@ -131,14 +131,14 @@ fn claim(suffix: &str, wait: u32) -> bool {
 }
 
 fn event(name: &str, suffix: &str) -> io::Result<HANDLE> {
-    let event = unsafe { CreateEventW(null(), 0, 0, wide(&format!("HomeworkWidget.{name}{suffix}")).as_ptr()) };
+    let event = unsafe { CreateEventW(null(), 0, 0, wide(&format!("DobongQue.{name}{suffix}")).as_ptr()) };
     if event.is_null() { Err(io::Error::last_os_error()) } else { Ok(event) }
 }
 
 /// 떠 있는 위젯에 알린다. 그 이벤트를 듣는 위젯이 없으면 false.
 fn signal(name: &str, suffix: &str) -> bool {
     unsafe {
-        let event = OpenEventW(EVENT_MODIFY_STATE, 0, wide(&format!("HomeworkWidget.{name}{suffix}")).as_ptr());
+        let event = OpenEventW(EVENT_MODIFY_STATE, 0, wide(&format!("DobongQue.{name}{suffix}")).as_ptr());
         if event.is_null() {
             return false;
         }
@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn 자리는_하나뿐이고_비면_이어받는다() {
-        let suffix = format!(".test-{}", homework_core::ids::new_id());
+        let suffix = format!(".test-{}", dobongque_core::ids::new_id());
         let claim_elsewhere = |wait: u32| {
             let suffix = suffix.clone();
             // 자리는 잡은 스레드의 것이고, 그 스레드가 끝나면 빈다.
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn 오류를_이어_적고_커지면_새로_쓴다() {
-        let log = std::env::temp_dir().join(format!("homework-widget-{}.error.log", homework_core::ids::new_id()));
+        let log = std::env::temp_dir().join(format!("dobongque-widget-{}.error.log", dobongque_core::ids::new_id()));
         record(&log, "첫 오류").unwrap();
         record(&log, "둘째 오류").unwrap();
         let text = fs::read_to_string(&log).unwrap();

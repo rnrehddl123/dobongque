@@ -531,7 +531,7 @@ mod tests {
         templates.check().unwrap();
         assert!(templates.games.len() == 3 && templates.games.iter().all(|p| p.latest().is_none()));
         // 파일로 옮겨도 그대로다. 손상되면 처음 것을 쓴다.
-        let folder = std::env::temp_dir().join(format!("homework-templates-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-templates-{}", new_id()));
         let data = folder.join("data.json");
         assert_eq!(Templates::load(&data), *templates);
         fs::create_dir_all(&folder).unwrap();

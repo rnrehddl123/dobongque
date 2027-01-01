@@ -1,10 +1,10 @@
 //! 위젯의 로그인으로 서버 API를 부른다. 토큰은 여기서만 읽고 어디에도 적지 않는다.
 
 use crate::arguments::Arguments;
-use homework_core::address::Address;
-use homework_core::client::{SyncClient, SyncSettings};
-use homework_core::json::Json;
-use homework_core::store::{StoreError, decode};
+use dobongque_core::address::Address;
+use dobongque_core::client::{SyncClient, SyncSettings};
+use dobongque_core::json::Json;
+use dobongque_core::store::{StoreError, decode};
 use serde_json::{Value, json};
 use std::error::Error;
 use std::path::Path;
@@ -29,7 +29,7 @@ pub fn call(a: &mut Arguments, data_file: &Path) -> Result<(String, bool), Box<d
     let climbs = parts.any(|part| matches!(part.to_ascii_lowercase().replace("%2e", ".").as_str(), "." | ".."));
     let is_clean = path.bytes().all(|b| b.is_ascii_graphic() && !matches!(b, b'#' | b'\\'));
     if !is_api || !is_plain || climbs || !is_clean {
-        return Err("'--path'에는 /api로 시작하는 주소를 적으세요. 목록은 'hw api --path /api'로 봅니다.".into());
+        return Err("'--path'에는 /api로 시작하는 주소를 적으세요. 목록은 'dq api --path /api'로 봅니다.".into());
     }
     if name.is_some_and(|name| CLOSED.contains(&name)) {
         return Err("로그인, 비밀번호, 동기화 주소는 이 명령으로 부를 수 없습니다.".into());
@@ -172,14 +172,14 @@ fn hide_chat(chat: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use homework_core::ids::new_id;
+    use dobongque_core::ids::new_id;
 
     const KEY: &str = "SeCrEt-0123456789_abcdefghij";
 
     /// 본문을 파일로 적어 실제 명령처럼 미리 본다.
     #[track_caller]
     fn preview(path: &str, body: &Value) -> Value {
-        let file = std::env::temp_dir().join(format!("homework-cli-{}.json", new_id()));
+        let file = std::env::temp_dir().join(format!("dobongque-cli-{}.json", new_id()));
         std::fs::write(&file, body.to_string()).unwrap();
         let args = ["--dry-run", "api", "--method", "PATCH", "--path", path, "--file", file.to_str().unwrap()];
         let mut a = Arguments::read(args.map(String::from).to_vec()).unwrap();

@@ -1,11 +1,11 @@
 //! 요청 본문의 항목. 모르는 항목과 겹친 항목을 거부하고, 적지 않은 항목은 지금 값을 유지한다.
 
 use crate::home::request_id;
-use homework_core::codes::RedeemCode;
-use homework_core::json::Json;
-use homework_core::ops::{GameOptions, TaskOptions};
-use homework_core::stamina::{self, Stamina};
-use homework_core::{DateTime, Game, Invalid, TaskKind, Weekday};
+use dobongque_core::codes::RedeemCode;
+use dobongque_core::json::Json;
+use dobongque_core::ops::{GameOptions, TaskOptions};
+use dobongque_core::stamina::{self, Stamina};
+use dobongque_core::{DateTime, Game, Invalid, TaskKind, Weekday};
 
 pub const GAME: &[&str] = &[
     "name",

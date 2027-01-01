@@ -3,8 +3,8 @@
 use crate::setup::set_text;
 use crate::text::Fonts;
 use crate::window::wide;
-use homework_core::client;
-use homework_core::ids::new_id;
+use dobongque_core::client;
+use dobongque_core::ids::new_id;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, fs, io, thread};
@@ -84,8 +84,8 @@ mod tests {
     #[test]
     fn 글꼴이_아니면_아무것도_남기지_않는다() {
         let id = new_id();
-        let folder = env::temp_dir().join(format!("homework-font-{id}"));
-        let place = Place { folder: folder.clone(), key: format!(r"Software\HomeworkWidget-test-{id}") };
+        let folder = env::temp_dir().join(format!("dobongque-font-{id}"));
+        let place = Place { folder: folder.clone(), key: format!(r"Software\DobongQue-test-{id}") };
         assert!(place.put(b"not a font").is_err());
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
         assert_eq!(crate::setup::text(&place.key, NAME), None);

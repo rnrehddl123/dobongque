@@ -2,13 +2,13 @@
 
 use crate::canvas::Color;
 use crate::theme;
-use homework_core::clock;
-use homework_core::lang;
-use homework_core::note::{self, Link};
-use homework_core::stamina::Stamina;
-pub use homework_core::time::format_left as remaining;
-use homework_core::time::{DAY, HOUR, format_remaining, whole_minutes};
-use homework_core::{DateTime, Game, SeasonPhase, Task, TaskKind};
+use dobongque_core::clock;
+use dobongque_core::lang;
+use dobongque_core::note::{self, Link};
+use dobongque_core::stamina::Stamina;
+pub use dobongque_core::time::format_left as remaining;
+use dobongque_core::time::{DAY, HOUR, format_remaining, whole_minutes};
+use dobongque_core::{DateTime, Game, SeasonPhase, Task, TaskKind};
 
 /// "12월 24일 (목)"
 pub fn long_day(at: DateTime) -> String {
@@ -666,7 +666,7 @@ impl Today {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use homework_core::time::MINUTE;
+    use dobongque_core::time::MINUTE;
 
     fn at(month: u32, day: u32, hour: i64, minute: i64) -> DateTime {
         DateTime::day(2026, month, day).plus(hour * HOUR + minute * MINUTE)

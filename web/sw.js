@@ -3,7 +3,8 @@
 // 서버에 닿지 않아도 화면 틀은 열리게 한다. 늘 서버의 것을 먼저 쓰고, 받지 못할 때만 전에 받아 둔 것을 쓴다.
 // 숙제와 로그인이 오가는 /api와 상태 확인용 /health는 건드리지도 보관하지도 않는다.
 
-const PREFIX = 'homework-shell-';
+const PREFIX = 'dobongque-shell-';
+const OLD_PREFIX = 'homework-shell-'; // 2.12.0까지 쓰던 이름
 const CACHE = PREFIX + 'v1'; // 보관하는 방법을 바꾸면 올린다. 파일은 받을 때마다 새것으로 바뀐다.
 const SHELL = ['/', '/app.js', '/theme.js', '/style.css', '/manifest.webmanifest', '/app-192.png', '/app-512.png', '/app-maskable.png'];
 const WAIT = 5000; // 반쯤 끊긴 연결은 실패했다는 답도 없다
@@ -25,7 +26,7 @@ addEventListener('install', (event) => {
 
 addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const old = (await caches.keys()).filter((name) => name.startsWith(PREFIX) && name !== CACHE);
+    const old = (await caches.keys()).filter((name) => name.startsWith(OLD_PREFIX) || (name.startsWith(PREFIX) && name !== CACHE));
     await Promise.all(old.map((name) => caches.delete(name)));
     await clients.claim();
   })());

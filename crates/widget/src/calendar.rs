@@ -4,7 +4,7 @@ use crate::canvas::Color;
 use crate::info::{GameInfo, Section, TaskInfo};
 use crate::state::event_order;
 use crate::theme;
-use homework_core::DateTime;
+use dobongque_core::DateTime;
 
 /// 한 주에 겹쳐 그리는 막대의 줄 수. 넘치는 일정은 개수만 적는다.
 pub const MAX_LANES: usize = 4;
@@ -185,8 +185,8 @@ pub fn write_day(date: DateTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use homework_core::time::HOUR;
-    use homework_core::{Game, Task, TaskKind};
+    use dobongque_core::time::HOUR;
+    use dobongque_core::{Game, Task, TaskKind};
 
     const NOW: DateTime = DateTime::day(2026, 12, 24).plus(12 * HOUR);
 

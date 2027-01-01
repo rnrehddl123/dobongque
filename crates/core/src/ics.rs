@@ -11,7 +11,7 @@ pub fn calendar<'a>(games: impl IntoIterator<Item = &'a Game>, undone_only: bool
     let mut out = Lines(String::new());
     out.line("BEGIN", "VCALENDAR");
     out.line("VERSION", "2.0");
-    out.line("PRODID", "-//homework-widget//homework//KO");
+    out.line("PRODID", "-//DobongQue//DobongQue//KO");
     out.line("CALSCALE", "GREGORIAN");
     out.line("METHOD", "PUBLISH");
     out.line("X-WR-CALNAME", "게임 일정");
@@ -40,6 +40,7 @@ fn event(out: &mut Lines, game: &Game, task: &Task, now: DateTime) {
     };
     let done = if clock::is_done(game, task, now) { "✓ " } else { "" };
     out.line("BEGIN", "VEVENT");
+    // 전의 프로그램 이름이지만, 바꾸면 이미 가져간 달력에 같은 일정이 하나 더 생긴다.
     out.line("UID", &format!("{}@homework-widget", task.id));
     out.line("DTSTAMP", &utc(now));
     out.line("DTSTART", &utc(from));

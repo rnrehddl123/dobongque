@@ -1,5 +1,5 @@
-use homework_core::ids::new_id;
-use homework_core::{DateTime, presets::PRESETS};
+use dobongque_core::ids::new_id;
+use dobongque_core::{DateTime, presets::PRESETS};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -23,7 +23,7 @@ pub struct Server {
 impl Server {
     /// 폴더만 만들고 아직 시작하지 않는다.
     pub fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("homework-server-{}", new_id()));
+        let root = std::env::temp_dir().join(format!("dobongque-server-{}", new_id()));
         fs::create_dir_all(root.join("data")).unwrap();
         Self { root, key: new_id() + &new_id(), proxy: "", signup: "", port: Arc::default(), process: None }
     }
@@ -56,18 +56,18 @@ impl Server {
     }
 
     pub fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_homework-server"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dobongque-server"));
         command
             .args(args)
             .current_dir(&self.root)
-            .env("HW_DATA_DIR", self.data(""))
-            .env("HW_DATA_KEY", &self.key)
-            .env("HW_TRUSTED_PROXY", self.proxy)
-            .env("HW_SIGNUP", self.signup)
-            .env("HW_CLIENT_DIR", self.widgets())
+            .env("DQ_DATA_DIR", self.data(""))
+            .env("DQ_DATA_KEY", &self.key)
+            .env("DQ_TRUSTED_PROXY", self.proxy)
+            .env("DQ_SIGNUP", self.signup)
+            .env("DQ_CLIENT_DIR", self.widgets())
             // 검증은 밖으로 나가지 않는다.
-            .env("HW_NOTIFY", "off")
-            .env("HW_LISTEN", "127.0.0.1:0");
+            .env("DQ_NOTIFY", "off")
+            .env("DQ_LISTEN", "127.0.0.1:0");
         command
     }
 

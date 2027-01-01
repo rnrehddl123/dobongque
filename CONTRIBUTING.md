@@ -11,8 +11,8 @@ cargo clippy --workspace --all-targets
 cargo fmt --all --check
 
 # 웹 화면: Node.js 22 이상과 Chrome이 필요합니다
-cargo build -p homework-server
-node .\crates\server\tests\WebChecks.mjs .\target\debug\homework-server.exe "C:\Program Files\Google\Chrome\Application\chrome.exe"
+cargo build -p dobongque-server
+node .\crates\server\tests\WebChecks.mjs .\target\debug\dobongque-server.exe "C:\Program Files\Google\Chrome\Application\chrome.exe"
 ```
 
 테스트는 임시 폴더와 루프백 포트만 쓰고 실제 숙제 파일은 건드리지 않습니다.
@@ -22,9 +22,9 @@ node .\crates\server\tests\WebChecks.mjs .\target\debug\homework-server.exe "C:\
 | 폴더 | 내용 |
 | --- | --- |
 | `crates/core` | 데이터, 초기화 규칙, 저장, 병합, 동기화. 나머지가 모두 이것을 씁니다 |
-| `crates/widget` | 위젯 `HomeworkWidget.exe` |
-| `crates/cli` | 명령줄 도구 `hw.exe` |
-| `crates/server` | 홈 서버 `homework-server`: 계정, 암호화, HTTP API |
+| `crates/widget` | 위젯 `DobongQue.exe` |
+| `crates/cli` | 명령줄 도구 `dq.exe` |
+| `crates/server` | 홈 서버 `dobongque-server`: 계정, 암호화, HTTP API |
 | `web` | 휴대폰 화면. 서버 실행 파일 안에 들어갑니다 |
 | `docs` | 문서와 README에 쓰는 그림. 앱과 트레이 아이콘은 `crates/widget/icon`에 따로 있습니다 |
 | `scripts` | 나눠 줄 실행 파일을 만들고 검사합니다 |
@@ -35,7 +35,7 @@ node .\crates\server\tests\WebChecks.mjs .\target\debug\homework-server.exe "C:\
 - [HTTP API](docs/API.md): 서버의 주소와 응답
 - [리딤코드와 일정 모으기](docs/SOURCES.md): 읽는 형식과 넣지 않은 것
 
-실행 파일과 데이터 폴더의 이름에 남은 `HomeworkWidget`, `homework`는 이 프로그램의 예전 이름입니다.
+2.12.0까지는 이름에 `HomeworkWidget`, `homework`, `hw`를 썼습니다. 예전 데이터 폴더는 처음 켤 때 새 이름으로 옮깁니다. 서버의 암호화 키를 만드는 `"homework/"`(`vault.rs`)와 달력 일정의 UID `@homework-widget`(`ics.rs`)은 바꾸면 저장된 데이터가 열리지 않거나 일정이 겹치므로 그대로 둡니다.
 
 ## 지킬 것
 

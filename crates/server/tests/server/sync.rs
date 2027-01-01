@@ -1,11 +1,11 @@
 //! 위젯이 쓰는 동기화 클라이언트를 실제 서버에 연결해 확인한다.
 
 use crate::support::*;
-use homework_core::client::{FailureKind, SyncClient, login};
-use homework_core::ops::{GameOptions, TaskOptions, WidgetSettings};
-use homework_core::sync::{PriorSync, SyncResult};
-use homework_core::time::{HOUR, SECOND};
-use homework_core::{AppData, DateTime, Homework, SyncCheckpoint, Task, TaskKind, Theme};
+use dobongque_core::client::{FailureKind, SyncClient, login};
+use dobongque_core::ops::{GameOptions, TaskOptions, WidgetSettings};
+use dobongque_core::sync::{PriorSync, SyncResult};
+use dobongque_core::time::{HOUR, SECOND};
+use dobongque_core::{AppData, DateTime, Homework, SyncCheckpoint, Task, TaskKind, Theme};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -45,7 +45,7 @@ fn has(data: &AppData, id: &str) -> bool {
     data.games.iter().any(|g| g.id == id || g.tasks.iter().any(|t| t.id == id))
 }
 
-fn edit<T>(data: &mut AppData, change: impl FnOnce(&mut Homework, DateTime) -> homework_core::ops::Result<T>) -> T {
+fn edit<T>(data: &mut AppData, change: impl FnOnce(&mut Homework, DateTime) -> dobongque_core::ops::Result<T>) -> T {
     change(&mut Homework::open(data).unwrap(), DateTime::now()).unwrap()
 }
 
@@ -91,7 +91,7 @@ fn 계정마다_숙제가_따로다() {
 #[test]
 fn 처음_연결하고_기기의_설정을_지킨다() {
     let home = Home::new();
-    for preset in homework_core::presets::PRESETS.iter() {
+    for preset in dobongque_core::presets::PRESETS.iter() {
         home.web.post(&format!("/api/presets/{}", preset.id));
     }
     let device = home.device();
@@ -389,7 +389,7 @@ fn 변경을_기다리고_멈춘다() {
 fn 실패한_이유를_구분한다() {
     let (mut server, password) = Server::with_user();
     let url = server.url();
-    let kind = |result: Result<String, _>| result.map_err(|e: homework_core::client::Failure| e.kind).unwrap_err();
+    let kind = |result: Result<String, _>| result.map_err(|e: dobongque_core::client::Failure| e.kind).unwrap_err();
     let token = login(&url, "me", &password).unwrap();
     let data = AppData::default();
     let expired = SyncClient::new(&url, &"0".repeat(64)).unwrap();

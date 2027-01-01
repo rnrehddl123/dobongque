@@ -15,19 +15,19 @@ use crate::state::{Korean, Outcome, state};
 use crate::vault::Vault;
 use crate::worker::Worker;
 use crate::{Broken, blocking};
+use dobongque_core::address::is_private;
+use dobongque_core::codes::RedeemCode;
+use dobongque_core::icon;
+use dobongque_core::ids::new_id;
+use dobongque_core::json::{Json, to_wire};
+use dobongque_core::ops::{GameOptions, TaskOptions};
+use dobongque_core::origin;
+use dobongque_core::presets::GamePreset;
+use dobongque_core::removed::Removed;
+use dobongque_core::sync::SyncRequest;
+use dobongque_core::templates::Templates;
+use dobongque_core::{AppData, DateTime, Homework, Invalid, TaskKind, import};
 use flate2::{Compression, write::GzEncoder};
-use homework_core::address::is_private;
-use homework_core::codes::RedeemCode;
-use homework_core::icon;
-use homework_core::ids::new_id;
-use homework_core::json::{Json, to_wire};
-use homework_core::ops::{GameOptions, TaskOptions};
-use homework_core::origin;
-use homework_core::presets::GamePreset;
-use homework_core::removed::Removed;
-use homework_core::sync::SyncRequest;
-use homework_core::templates::Templates;
-use homework_core::{AppData, DateTime, Homework, Invalid, TaskKind, import};
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::body::{Body, Bytes, Incoming};
 use hyper::header::{
@@ -52,7 +52,7 @@ const MAX_SYNC_BODY: usize = 16 * 1024 * 1024;
 /// 아직 누구인지 모르는 요청의 본문
 const MAX_LOGIN_BODY: usize = 16 * 1024;
 /// 템플릿은 고쳤지만 숙제에 옮기지 못한 계정의 수. 모두 옮겼으면 붙이지 않는다.
-const FAILED_ACCOUNTS: &str = "x-homework-failed-accounts";
+const FAILED_ACCOUNTS: &str = "x-dobongque-failed-accounts";
 const NO_ICON: &str = "아이콘을 올린 게임이 아닙니다.";
 const BODY_TIME: Duration = Duration::from_secs(30);
 /// 화면은 이 서버의 파일과 API만 쓴다. 다른 스크립트가 끼어들어도 돌거나 밖으로 보내지 못한다.
@@ -291,7 +291,11 @@ impl App {
         }
         // 브라우저의 다른 탭에서 로그인하면 쿠키는 이 탭에서도 바뀐다. 옛 화면에서 보낸 작업을
         // 새 계정에 적용하지 않는다. 구버전과 API 사용자는 이 머리글을 생략할 수 있다.
-        if head.headers.get_all("x-homework-account").iter().any(|id| id.as_bytes() != visitor.account.uid().as_bytes())
+        if head
+            .headers
+            .get_all("x-dobongque-account")
+            .iter()
+            .any(|id| id.as_bytes() != visitor.account.uid().as_bytes())
         {
             return Err(ApiError::new(StatusCode::UNAUTHORIZED, "계정이 바뀌었습니다. 다시 로그인하세요."));
         }
@@ -361,7 +365,7 @@ impl App {
                 }
                 let mut response = reply(StatusCode::OK, "application/octet-stream", program);
                 // 받은 파일로 바로 바꿔 쓸 수 있게 이름에서 버전을 뺀다.
-                let name = HeaderValue::from_static("attachment; filename=\"HomeworkWidget.exe\"");
+                let name = HeaderValue::from_static("attachment; filename=\"DobongQue.exe\"");
                 response.headers_mut().insert(CONTENT_DISPOSITION, name);
                 Ok(response)
             }
@@ -1054,7 +1058,7 @@ async fn read_fields(head: &Parts, body: Incoming, allowed: &[&str]) -> Result<F
     Ok(Fields::new(parse(&read_body(head, body).await?)?, allowed)?)
 }
 
-/// 브라우저가 접속한 이 서버의 주소. `https://homework.example.com`처럼 경로가 없다.
+/// 브라우저가 접속한 이 서버의 주소. `https://dobongque.example.com`처럼 경로가 없다.
 fn own_address(client: Client, headers: &HeaderMap) -> Option<String> {
     let host = headers.get(HOST)?.to_str().ok()?;
     Some(format!("{}://{host}", if client.https { "https" } else { "http" }))
@@ -1075,7 +1079,7 @@ fn same_origin(client: Client, headers: &HeaderMap, cookie_write: bool) -> Resul
     Ok(())
 }
 
-const SESSION_COOKIE: &str = "hw_session";
+const SESSION_COOKIE: &str = "dq_session";
 
 fn cookie(headers: &HeaderMap) -> Option<&str> {
     let values = headers.get_all(COOKIE).iter().filter_map(|v| v.to_str().ok());

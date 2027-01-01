@@ -1,8 +1,8 @@
 # HTTP API
 
-**로그인한 뒤 `GET /api`부터 읽으면 된다.** 모든 주소와 본문의 보기, 쓸 수 있는 항목을 JSON으로 돌려준다. 내용은 `crates\server\src\guide.rs`에 있다. 주소를 더하거나 고치면 `api.rs`, `guide.rs`, 아래 표를 함께 고친다. 셋이 어긋나면 `cargo test -p homework-server`가 실패한다.
+**로그인한 뒤 `GET /api`부터 읽으면 된다.** 모든 주소와 본문의 보기, 쓸 수 있는 항목을 JSON으로 돌려준다. 내용은 `crates\server\src\guide.rs`에 있다. 주소를 더하거나 고치면 `api.rs`, `guide.rs`, 아래 표를 함께 고친다. 셋이 어긋나면 `cargo test -p dobongque-server`가 실패한다.
 
-위젯이 로그인된 PC에서는 `hw.exe api [--method 방법] --path 주소 [--file 본문.json]`으로 부른다. 저장된 토큰을 대신 붙이므로 토큰이나 비밀번호를 꺼내 쓰지 않는다. 결과는 다른 명령처럼 `{"result":…,"dryRun":…,"saved":…}`이고 서버의 오류 설명도 stderr의 `error`로 나온다. 다른 곳에서는 `POST /api/login?token=true`로 토큰을 받는다.
+위젯이 로그인된 PC에서는 `dq.exe api [--method 방법] --path 주소 [--file 본문.json]`으로 부른다. 저장된 토큰을 대신 붙이므로 토큰이나 비밀번호를 꺼내 쓰지 않는다. 결과는 다른 명령처럼 `{"result":…,"dryRun":…,"saved":…}`이고 서버의 오류 설명도 stderr의 `error`로 나온다. 다른 곳에서는 `POST /api/login?token=true`로 토큰을 받는다.
 
 ## 요청과 응답
 
@@ -11,7 +11,7 @@
 - **항목**: 모르는 필드와 중복 필드는 거부한다. `PATCH`는 제공한 필드만 수정한다. 기준일은 `yyyy-MM-dd`, 시각은 `HH:mm`, nullable 항목 해제는 JSON `null`을 쓴다. 장치별 설정은 서버 API에 없다.
 - **답**: 숙제를 고치는 요청은 200 [State](#state)를 반환한다. 템플릿 편집은 고친 템플릿을 반환하고, 관리자가 아니면 403이다. 인증, 알림, 달력 구독, sync는 아래 표에 적은 대로 답한다.
 - **버전**: 변경 요청에는 선택적으로 `If-Match: "12"`처럼 화면이 본 revision을 보낼 수 있다. 템플릿을 고칠 때는 State의 `templates` 값을 쓴다. 버전 불일치는 412다. 다시 조회해서 사용자가 의도한 변경인지 확인한다. `POST /api/sync`는 자체 병합을 사용한다.
-- **브라우저**: 쿠키로 인증한 변경 요청은 같은 출처의 `Origin` 또는 `Sec-Fetch-Site: same-origin`이 필요하다. 두 헤더 중 하나라도 다른 출처를 가리키면 거부한다. 웹은 `X-Homework-Account`에 State의 `accountId`를 보내고 다른 탭에서 계정이 바뀌면 401을 받는다. 이 값은 계정 구분용이며 인증 토큰을 대신할 수 없다.
+- **브라우저**: 쿠키로 인증한 변경 요청은 같은 출처의 `Origin` 또는 `Sec-Fetch-Site: same-origin`이 필요하다. 두 헤더 중 하나라도 다른 출처를 가리키면 거부한다. 웹은 `X-DobongQue-Account`에 State의 `accountId`를 보내고 다른 탭에서 계정이 바뀌면 401을 받는다. 이 값은 계정 구분용이며 인증 토큰을 대신할 수 없다.
 - **보관**: 정적 파일은 업데이트 후 옛 스크립트가 남지 않도록 `Cache-Control: no-cache`와 ETag로 보내고 그림만 하루 동안 보관하게 한다. 신뢰하는 프록시가 HTTPS로 전달한 응답에는 1년짜리 HSTS를 설정한다.
 
 ## 주소
@@ -103,7 +103,7 @@
 |---|---|
 | `GET /api/notifications`, `PATCH /api/notifications` | 이 계정의 [외부 알림](SERVER.md#외부-알림) 설정 `{enabled,target:{kind,hint}\|null,resetMinutes,stamina,staminaMinutes,codes,lastSentAt,lastError}`. PATCH는 적은 항목만 고친다. `{"target":{"kind":"ntfy","url":"https://ntfy.sh/주제"},"resetMinutes":60}`. 저장한 주소와 토큰은 돌려주지 않는다 |
 | `DELETE /api/notifications` | 받는 곳을 지우고 알림을 끈다. 204 |
-| `POST /api/notifications/test` | 지금 한 번 보내 본다. 204. 받는 곳이 거부하거나 답하지 않으면 502, 10초 안에 다시 부르면 429, 서버가 `HW_NOTIFY=off`면 403 |
+| `POST /api/notifications/test` | 지금 한 번 보내 본다. 204. 받는 곳이 거부하거나 답하지 않으면 502, 10초 안에 다시 부르면 429, 서버가 `DQ_NOTIFY=off`면 403 |
 | `GET /api/calendar` | [달력 구독](SERVER.md#달력-구독) 주소를 만든 때 `{issuedAt}`. 만들지 않았으면 null |
 | `POST /api/calendar`, `DELETE /api/calendar` | 주소 `{url}`을 새로 만들거나 끊는다(204). 새로 만들면 전의 주소는 못 쓴다. 주소는 이 답에서만 볼 수 있다 |
 | `GET /api/calendar.ics?token=…` | 로그인 없이 읽는 iCalendar 일정. `&gameId=…`로 한 게임만, `&undone=true`로 안 끝낸 것만. 토큰이 틀리면 401 |
@@ -113,7 +113,7 @@
 | 메서드와 경로 | 본문 및 응답 |
 |---|---|
 | `GET /api/widget` | 내려받을 수 있는 PC 위젯 `{version,size,sha256}`. 해시는 주소를 붙이기 전의 것이라 받은 파일의 앞 `size`바이트로 견준다. 올려 둔 것이 없으면 404 |
-| `GET /api/widget/download` | 그 실행 파일. `HomeworkWidget.exe`라는 이름으로 준다. 파일 끝에 지금 접속한 주소를 붙이므로(`crates\core\src\origin.rs`) 올려 둔 파일과 해시가 다르다 |
+| `GET /api/widget/download` | 그 실행 파일. `DobongQue.exe`라는 이름으로 준다. 파일 끝에 지금 접속한 주소를 붙이므로(`crates\core\src\origin.rs`) 올려 둔 파일과 해시가 다르다 |
 | `GET /api/sync[?wait=12]` | 원본 게임 스냅샷 `{serverId,revision,games,periods,notes,videos,icons,pauses,endTimes,resetDays,noteFlags,pauseUntil,cutoffs,templates}`. 대기는 state와 같은 규칙 |
 | `POST /api/sync` | Core 클라이언트 전용 `{basis:{serverId,games},games,requestId?,prior?}`. 본문은 16MB까지. 첫 연결은 basis가 null. 병합 후 원본 스냅샷 반환 |
 

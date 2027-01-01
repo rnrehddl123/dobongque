@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
-const MARK: &str = "\nHomeworkWidget-server=";
+const MARK: &str = "\nDobongQue-server=";
 /// 표시와 주소가 들어갈 만큼만 뒤에서 읽는다.
 const TAIL: u64 = 512;
 
@@ -15,7 +15,7 @@ fn is_server(url: &str) -> bool {
     MARK.len() + url.len() <= TAIL as usize && Address::parse(url).is_some_and(|a| !a.has_user && a.path.is_empty())
 }
 
-/// `https://homework.example.com`처럼 경로가 없는 주소만 붙인다. 다른 모양이면 그대로 둔다.
+/// `https://dobongque.example.com`처럼 경로가 없는 주소만 붙인다. 다른 모양이면 그대로 둔다.
 pub fn attach(program: &mut Vec<u8>, url: &str) {
     if is_server(url) {
         program.extend_from_slice(MARK.as_bytes());
@@ -43,7 +43,7 @@ mod tests {
 
     #[test]
     fn 붙인_주소를_다시_읽는다() {
-        let path = std::env::temp_dir().join(format!("homework-origin-{}", new_id()));
+        let path = std::env::temp_dir().join(format!("dobongque-origin-{}", new_id()));
         let after = |program: &[u8], url: &str| {
             let mut bytes = program.to_vec();
             attach(&mut bytes, url);

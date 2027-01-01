@@ -1,7 +1,7 @@
 //! 화면의 말 고르기. 고른 적이 없으면 Windows의 표시 언어를 따른다. 한국어가 아니면 영어다.
 
-use homework_core::Language;
-pub use homework_core::lang::{current, set};
+use dobongque_core::Language;
+pub use dobongque_core::lang::{current, set};
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 
 /// 고른 언어. `None`은 고르지 않은 것이다.
@@ -24,12 +24,12 @@ mod tests {
     use crate::state::{State, SyncStatus, Update};
     use crate::ui::{Frame, Tools};
     use crate::view::{self, Look};
-    use homework_core::codes::RedeemCode;
-    use homework_core::stamina::Stamina;
-    use homework_core::templates::Templates;
-    use homework_core::time::{DAY, HOUR};
-    use homework_core::version::Version;
-    use homework_core::{AppData, DateTime, Game, Task, TaskKind};
+    use dobongque_core::codes::RedeemCode;
+    use dobongque_core::stamina::Stamina;
+    use dobongque_core::templates::Templates;
+    use dobongque_core::time::{DAY, HOUR};
+    use dobongque_core::version::Version;
+    use dobongque_core::{AppData, DateTime, Game, Task, TaskKind};
     use std::collections::HashSet;
     use std::sync::Arc;
 

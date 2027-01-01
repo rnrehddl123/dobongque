@@ -36,7 +36,7 @@ fn find(state: &Value, name: &str) -> Value {
 
 #[test]
 fn 옮기지_못한_계정을_알리고_다음에_차례로_잇는다() {
-    const FAILED: &str = "x-homework-failed-accounts";
+    const FAILED: &str = "x-dobongque-failed-accounts";
     let (mut server, me, friend, file) = pair();
     let (path, name) = target(&me);
     let patch = |note: &str| {
@@ -134,7 +134,7 @@ fn 이전_버전의_계정도_템플릿을_따라간다() {
     // 2.9.0이 저장한 모양에는 새 항목이 하나도 없다.
     let mut server = Server::new();
     let name =
-        homework_core::presets::PRESETS.iter().find(|preset| preset.id == "harbor").unwrap().tasks[0].name.clone();
+        dobongque_core::presets::PRESETS.iter().find(|preset| preset.id == "harbor").unwrap().tasks[0].name.clone();
     let task = json!({ "id": "t", "name": name, "kind": "Daily" });
     let game = json!({ "id": "g", "name": "달빛 항구", "presetId": "harbor", "tasks": [task] });
     let old = json!({ "serverId": "s", "revision": 7, "games": [game], "deleted": [], "nextBoundary": null });

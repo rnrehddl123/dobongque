@@ -2,7 +2,7 @@
 //!
 //! 누르는 사이에 동기화로 목록이 바뀔 수 있으므로 게임과 숙제는 순서가 아니라 ID로 가리킨다.
 
-use homework_core::{DateTime, TaskKind};
+use dobongque_core::{DateTime, TaskKind};
 
 pub type Id = String;
 
@@ -104,7 +104,7 @@ pub enum Action {
     SetOpacity(u8),
     /// 어두운 테마와 밝은 테마를 바꾼다.
     ToggleTheme,
-    SetLanguage(homework_core::Language),
+    SetLanguage(dobongque_core::Language),
     /// 서버에 있는 새 위젯으로 바꾼다.
     Update,
     Quit,
@@ -136,11 +136,11 @@ pub enum FormAction {
     OpenVideo,
     /// 노트에 적은 첫 링크
     OpenNote,
-    Weekday(homework_core::Weekday),
+    Weekday(dobongque_core::Weekday),
     /// 게임을 쉬게 하거나 꺼낸다. 저장해야 바뀐다.
     TogglePause,
     /// 숙제만의 주간 초기화 요일. 없으면 게임 설정을 따른다.
-    TaskWeekday(Option<homework_core::Weekday>),
+    TaskWeekday(Option<dobongque_core::Weekday>),
     /// 게임 아이콘으로 쓸 그림 파일을 고른다.
     PickIcon,
     ClearIcon,

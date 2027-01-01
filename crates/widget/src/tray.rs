@@ -229,8 +229,8 @@ fn make_icon(pixels: &[u32], size: i32) -> HICON {
 mod tests {
     use super::*;
     use crate::ui::tests::tools;
-    use homework_core::time::HOUR;
-    use homework_core::{DateTime, Game, Task};
+    use dobongque_core::time::HOUR;
+    use dobongque_core::{DateTime, Game, Task};
 
     #[test]
     fn 남은_수와_급한_정도를_그린다() {

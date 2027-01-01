@@ -51,8 +51,8 @@ const fn admin(method: &'static str, path: &'static str, body: &'static str, abo
 
 pub const GUIDE: Guide = Guide {
     login: "POST /api/login?token=true로 받은 토큰을 Authorization: Bearer 머리글로 보냅니다. 위젯이 로그인된 PC에서는 \
-            hw.exe api가 대신 붙입니다. 비밀번호와 토큰을 URL, 로그, 대화에 남기지 않습니다. 쿠키로 변경할 때는 같은 출처의 \
-            Origin 또는 Sec-Fetch-Site: same-origin이 필요합니다. X-Homework-Account에 State의 accountId를 보내면 \
+            dq.exe api가 대신 붙입니다. 비밀번호와 토큰을 URL, 로그, 대화에 남기지 않습니다. 쿠키로 변경할 때는 같은 출처의 \
+            Origin 또는 Sec-Fetch-Site: same-origin이 필요합니다. X-DobongQue-Account에 State의 accountId를 보내면 \
             그 사이 다른 계정으로 바뀐 요청은 401로 거부합니다.",
     reply: "응답은 camelCase JSON입니다. 숙제를 고치는 요청은 고친 뒤의 State(GET /api/state와 같음)를, 템플릿을 고치는 요청은 \
             고친 템플릿을 돌려줍니다. State에는 게임별 resetTime, weeklyResetDay, monthlyResetTime과 게임 및 숙제의 \

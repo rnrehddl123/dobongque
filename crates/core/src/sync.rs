@@ -661,7 +661,7 @@ mod tests {
         assert_eq!((merged.tasks[0].target, merged.tasks[0].count), (5, 5), "완료한 숙제는 새 목표까지 채운다");
     }
 
-    /// `hw.exe`나 화면에서 숙제 설정을 고친 것과 같다.
+    /// `dq.exe`나 화면에서 숙제 설정을 고친 것과 같다.
     fn edited(game: &Game, now: DateTime, change: impl FnOnce(&mut TaskOptions)) -> Game {
         let mut data = AppData { games: vec![game.clone()], ..AppData::default() };
         let mut ops = crate::Homework::open(&mut data).unwrap();

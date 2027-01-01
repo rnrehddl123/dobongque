@@ -4,8 +4,8 @@ use crate::accounts::{Account, Accounts, ID_RULE, Secret, clean_id};
 use crate::state::Korean;
 use crate::vault::random;
 use crate::{Broken, home, open_vault};
-use homework_core::ids::new_id;
-use homework_core::json::{to_ascii_wire, to_wire};
+use dobongque_core::ids::new_id;
+use dobongque_core::json::{to_ascii_wire, to_wire};
 use serde_json::{Value, json};
 use std::io::IsTerminal;
 use std::process::ExitCode;
@@ -14,7 +14,7 @@ pub const USAGE: &str =
     "user add 아이디 [--old-data] | user list | user reset 아이디 | user admin 아이디 [--off] | user remove 아이디";
 
 pub fn run(args: &[&str]) -> ExitCode {
-    // 화면에서는 한글을 그대로 보여 주고, 파이프에서는 hw.exe처럼 코드 페이지와 상관없이 읽히게 이스케이프한다.
+    // 화면에서는 한글을 그대로 보여 주고, 파이프에서는 dq.exe처럼 코드 페이지와 상관없이 읽히게 이스케이프한다.
     let text = |value: &Value, terminal: bool| if terminal { to_wire(value) } else { to_ascii_wire(value) };
     match execute(args) {
         Ok(result) => {

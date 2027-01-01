@@ -4,11 +4,11 @@ use crate::api::ApiError;
 use crate::codes::{Codes, keep_dates};
 use crate::vault::{Vault, keyed_hash};
 use crate::{Broken, lock};
-use homework_core::codes::RedeemCode;
-use homework_core::json::to_wire;
-use homework_core::presets::GamePreset;
-use homework_core::templates::Templates;
-use homework_core::{DateTime, Game, Invalid, clock};
+use dobongque_core::codes::RedeemCode;
+use dobongque_core::json::to_wire;
+use dobongque_core::presets::GamePreset;
+use dobongque_core::templates::Templates;
+use dobongque_core::{DateTime, Game, Invalid, clock};
 use hyper::StatusCode;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -234,7 +234,7 @@ impl Shelf {
         let list = next.written.entry(id.into()).or_default();
         list.retain(|code| code.is_open(now));
         change(list, now)?;
-        homework_core::codes::check(list)?;
+        dobongque_core::codes::check(list)?;
         next.written.retain(|_, list| !list.is_empty());
         self.replace(&mut codes, next, &current)?;
         Ok(self.current().find(id)?.clone())
@@ -243,7 +243,7 @@ impl Shelf {
     /// 공개 목록에서 모은 것으로 바꾼다. 그대로면 아무것도 하지 않는다.
     pub fn put_found(&self, id: &str, found: Vec<RedeemCode>) -> Result<(), Broken> {
         // 잘못된 코드를 저장하면 다음에 서버가 시작하지 못한다.
-        homework_core::codes::check(&found).map_err(|e| Broken(e.0))?;
+        dobongque_core::codes::check(&found).map_err(|e| Broken(e.0))?;
         let mut codes = lock(&self.writer);
         let mut next = codes.clone();
         let old = next.found.remove(id).unwrap_or_default();
@@ -275,8 +275,8 @@ impl Shelf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use homework_core::ids::new_id;
-    use homework_core::ops::TaskOptions;
+    use dobongque_core::ids::new_id;
+    use dobongque_core::ops::TaskOptions;
 
     fn code(text: &str) -> RedeemCode {
         let (rewards, url, source) = (String::new(), None, None);
@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn 모은_코드를_알리고_저장한다() {
-        let folder = std::env::temp_dir().join(format!("homework-shelf-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-shelf-{}", new_id()));
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         let shelf = Shelf::open(vault.clone()).unwrap();
         let (mut watch, version) = (shelf.watch(), shelf.current().version.clone());
@@ -332,7 +332,7 @@ mod tests {
     }
 
     fn temp() -> (std::path::PathBuf, Arc<Vault>) {
-        let folder = std::env::temp_dir().join(format!("homework-shelf-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-shelf-{}", new_id()));
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         (folder, vault)
     }
@@ -357,7 +357,7 @@ mod tests {
         };
         // 달빛 항구는 05:00에 초기화하므로 그때 끝난다.
         let end = lock(&shelf.current).next_end.unwrap();
-        assert_eq!(end, day(10).plus(5 * homework_core::time::HOUR));
+        assert_eq!(end, day(10).plus(5 * dobongque_core::time::HOUR));
         assert!(Arc::ptr_eq(&all, &shelf.current_at(end.plus(-1))) && !watch.has_changed().unwrap());
         let left = shelf.current_at(end);
         assert!(watch.has_changed().unwrap() && left.version != all.version);

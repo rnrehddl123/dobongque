@@ -191,6 +191,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "dobongque-cli"
+version = "2.13.0"
+dependencies = [
+ "dobongque-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "dobongque-core"
+version = "2.13.0"
+dependencies = [
+ "base64",
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "dobongque-server"
+version = "2.13.0"
+dependencies = [
+ "argon2",
+ "chacha20poly1305",
+ "dobongque-core",
+ "flate2",
+ "getrandom 0.4.4",
+ "hmac",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "unicode-normalization",
+ "ureq",
+]
+
+[[package]]
+name = "dobongque-widget"
+version = "2.13.0"
+dependencies = [
+ "dobongque-core",
+ "png",
+ "sha2",
+ "windows",
+ "windows-core",
+ "windows-sys 0.101.0",
+ "winresource",
+]
+
+[[package]]
 name = "errno"
 version = "0.3.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -262,62 +318,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
 dependencies = [
  "digest",
-]
-
-[[package]]
-name = "homework-cli"
-version = "2.12.0"
-dependencies = [
- "homework-core",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "homework-core"
-version = "2.12.0"
-dependencies = [
- "base64",
- "getrandom 0.4.4",
- "serde",
- "serde_json",
- "sha2",
- "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "homework-server"
-version = "2.12.0"
-dependencies = [
- "argon2",
- "chacha20poly1305",
- "flate2",
- "getrandom 0.4.4",
- "hmac",
- "homework-core",
- "http-body-util",
- "hyper",
- "hyper-util",
- "rustls",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "unicode-normalization",
- "ureq",
-]
-
-[[package]]
-name = "homework-widget"
-version = "2.12.0"
-dependencies = [
- "homework-core",
- "png",
- "sha2",
- "windows",
- "windows-core",
- "windows-sys 0.101.0",
- "winresource",
 ]
 
 [[package]]

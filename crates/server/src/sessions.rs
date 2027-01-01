@@ -4,7 +4,7 @@ use crate::accounts::{Account, Accounts, ID_RULE, PASSWORD_RULE, Secret, clean_i
 use crate::api::ApiError;
 use crate::vault::{Vault, keyed_hash, random};
 use crate::{Broken, lock};
-use homework_core::ids::{hex, new_id};
+use dobongque_core::ids::{hex, new_id};
 use hyper::StatusCode;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn 비밀번호를_저장하는_동안에도_로그인을_확인한다() {
-        let folder = std::env::temp_dir().join(format!("homework-sessions-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-sessions-{}", new_id()));
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         let accounts = Arc::new(Accounts::open(vault.clone()).unwrap());
         accounts.add("me", Secret::new("처음 비밀번호"), |_| Ok(())).unwrap();

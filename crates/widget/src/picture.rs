@@ -1,6 +1,6 @@
 //! 게임 아이콘으로 올린 그림. Windows의 그림 코덱(WIC)으로 읽고, 고른 파일은 작은 정사각형 JPEG로 바꾼다.
 
-use homework_core::icon;
+use dobongque_core::icon;
 use std::path::Path;
 use std::ptr::null;
 use windows::Win32::Foundation::{GENERIC_READ, HWND};
@@ -136,7 +136,7 @@ pub fn pick(owner: windows_sys::Win32::Foundation::HWND) -> Option<std::path::Pa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use homework_core::ids::new_id;
+    use dobongque_core::ids::new_id;
     use png::{BitDepth, ColorType, Encoder};
 
     /// 왼쪽 절반은 빨강, 오른쪽 절반은 투명한 그림.
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn 고른_그림을_잘라_줄이고_다시_읽는다() {
-        let path = std::env::temp_dir().join(format!("homework-아이콘-{}.png", new_id()));
+        let path = std::env::temp_dir().join(format!("dobongque-아이콘-{}.png", new_id()));
         let near = |pixel: u32, [b, g, r]: [u8; 3]| {
             let [pb, pg, pr, a] = pixel.to_le_bytes();
             a == 255 && pb.abs_diff(b) < 12 && pg.abs_diff(g) < 12 && pr.abs_diff(r) < 12

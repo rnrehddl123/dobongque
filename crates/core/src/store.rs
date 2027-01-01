@@ -86,12 +86,19 @@ impl Store {
         Ok(Self { path: std::path::absolute(path)? })
     }
 
-    /// %APPDATA%\HomeworkWidget\data.json
+    /// %APPDATA%\DobongQue\data.json. 2.12.0까지 쓰던 폴더만 있으면 이름을 바꿔 이어 쓴다.
     pub fn default_path() -> PathBuf {
         let roaming = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| {
             PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("AppData").join("Roaming")
         });
-        roaming.join("HomeworkWidget").join("data.json")
+        Self::folder(&roaming).join("data.json")
+    }
+
+    /// 옮기지 못했으면 쓰던 폴더를 그대로 쓴다. 빈 목록으로 시작하지 않게 하기 위해서다.
+    fn folder(roaming: &Path) -> PathBuf {
+        let (new, old) = (roaming.join("DobongQue"), roaming.join("HomeworkWidget"));
+        // 위젯과 dq.exe가 함께 옮기려다 한쪽이 실패했으면 새 폴더가 이미 있다.
+        if !new.exists() && old.is_dir() && fs::rename(&old, &new).is_err() && !new.exists() { old } else { new }
     }
 
     pub fn path(&self) -> &Path {
@@ -370,7 +377,7 @@ impl SaveLock {
         use windows_sys::Win32::Foundation::{CloseHandle, WAIT_ABANDONED, WAIT_OBJECT_0};
         use windows_sys::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
         unsafe {
-            let handle = CreateMutexW(std::ptr::null(), 0, windows_sys::w!("HomeworkWidget.Store.Save"));
+            let handle = CreateMutexW(std::ptr::null(), 0, windows_sys::w!("DobongQue.Store.Save"));
             if handle.is_null() {
                 return Err(io::Error::last_os_error().into());
             }
@@ -418,7 +425,7 @@ mod tests {
 
     impl Folder {
         fn new() -> (Self, Store) {
-            let path = std::env::temp_dir().join(format!("homework-core-{}", new_id()));
+            let path = std::env::temp_dir().join(format!("dobongque-core-{}", new_id()));
             fs::create_dir(&path).unwrap();
             let store = Store::new(path.join("data.json")).unwrap();
             (Self(path), store)
@@ -433,6 +440,33 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn 전에_쓰던_폴더를_새_이름으로_한_번만_옮긴다() {
+        let (Folder(ref roaming), _) = Folder::new();
+        let (new, old) = (roaming.join("DobongQue"), roaming.join("HomeworkWidget"));
+        assert_eq!(Store::folder(roaming), new);
+        assert!(!new.exists(), "옮길 것이 없으면 만들지 않는다");
+
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join("data.json"), "쓰던 것").unwrap();
+        // 다른 프로그램이 파일을 잡고 있으면 쓰던 폴더를 쓴다.
+        #[cfg(windows)]
+        {
+            let _busy = std::os::windows::fs::OpenOptionsExt::share_mode(fs::File::options().read(true), 0)
+                .open(old.join("data.json"))
+                .unwrap();
+            assert_eq!(Store::folder(roaming), old);
+        }
+        assert_eq!(Store::folder(roaming), new);
+        assert!(!old.exists() && fs::read_to_string(new.join("data.json")).unwrap() == "쓰던 것");
+
+        // 새 폴더가 있으면 옛 폴더가 다시 생겨도 덮지 않는다.
+        fs::create_dir(&old).unwrap();
+        assert_eq!(Store::folder(roaming), new);
+        assert!(old.exists() && fs::read_to_string(new.join("data.json")).unwrap() == "쓰던 것");
+        fs::remove_dir_all(roaming).unwrap();
     }
 
     #[test]

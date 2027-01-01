@@ -11,9 +11,9 @@ use crate::strip::Tabs;
 use crate::text::Font;
 use crate::theme;
 use crate::ui::{Align, Frame, STEPPER_HEIGHT, Stepper, Style, Tools, Ui};
-use homework_core::input::MAX_TARGET;
-use homework_core::stamina::{self, Stamina};
-use homework_core::{DateTime, Game, TaskKind};
+use dobongque_core::input::MAX_TARGET;
+use dobongque_core::stamina::{self, Stamina};
+use dobongque_core::{DateTime, Game, TaskKind};
 
 pub const WIDTH: f32 = 396.0;
 /// 그림자가 번지는 바깥 여백

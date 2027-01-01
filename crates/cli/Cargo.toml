@@ -1,16 +1,16 @@
 [package]
-name = "homework-cli"
+name = "dobongque-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "hw"
+name = "dq"
 path = "src/main.rs"
 
 [dependencies]
-homework-core.workspace = true
+dobongque-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

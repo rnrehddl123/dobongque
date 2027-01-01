@@ -70,7 +70,7 @@ pub(crate) mod tests {
 
     impl Program {
         pub fn new(name: &str) -> Self {
-            let folder = std::env::temp_dir().join(format!("homework-launch-{}", new_id()));
+            let folder = std::env::temp_dir().join(format!("dobongque-launch-{}", new_id()));
             fs::create_dir(&folder).unwrap();
             fs::write(folder.join(name), "").unwrap();
             Self(folder.join(name))

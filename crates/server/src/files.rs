@@ -1,7 +1,7 @@
 //! 실행 파일에 넣어 둔 웹 화면.
 
 use crate::api::{Reply, compress, reply};
-use homework_core::ids::hex;
+use dobongque_core::ids::hex;
 use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper::header::{CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, HeaderMap, HeaderValue, IF_NONE_MATCH, VARY};

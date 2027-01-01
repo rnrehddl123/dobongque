@@ -105,7 +105,7 @@ fn 달력_앱이_로그인_없이_읽는다() {
 
     let token = path.split_once('=').unwrap().1;
     guest.bearer(token).fail("GET", "/api/state", NONE, 401);
-    guest.with("Cookie", format!("hw_session={token}")).fail("GET", "/api/state", NONE, 401);
+    guest.with("Cookie", format!("dq_session={token}")).fail("GET", "/api/state", NONE, 401);
     for wrong in ["/api/calendar.ics", "/api/calendar.ics?token=", "/api/calendar.ics?token=00"] {
         guest.fail("GET", wrong, NONE, 401);
     }

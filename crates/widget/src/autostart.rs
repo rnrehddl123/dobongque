@@ -9,7 +9,7 @@ use windows_sys::core::PCWSTR;
 use windows_sys::w;
 
 const KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-const NAME: PCWSTR = w!("HomeworkWidget");
+const NAME: PCWSTR = w!("DobongQue");
 
 pub fn is_on() -> bool {
     let found = unsafe { RegGetValueW(HKEY_CURRENT_USER, KEY, NAME, RRF_RT_ANY, null_mut(), null_mut(), null_mut()) };

@@ -2,17 +2,17 @@
 
 use crate::action::{Action, Id};
 use crate::info::{GameInfo, Section, TaskInfo};
-use homework_core::clock;
-use homework_core::codes::{self, RedeemCode};
-use homework_core::ids::new_id;
-use homework_core::input::split_target;
-use homework_core::model::OPACITY;
-use homework_core::presets::TaskPreset;
-use homework_core::removed::{Removed, put_back, take_ended};
-use homework_core::stamina::Stamina;
-use homework_core::templates::Templates;
-use homework_core::version::Version;
-use homework_core::{AppData, DateTime, Game, Language, SyncCheckpoint, Task, TaskKind, Theme};
+use dobongque_core::clock;
+use dobongque_core::codes::{self, RedeemCode};
+use dobongque_core::ids::new_id;
+use dobongque_core::input::split_target;
+use dobongque_core::model::OPACITY;
+use dobongque_core::presets::TaskPreset;
+use dobongque_core::removed::{Removed, put_back, take_ended};
+use dobongque_core::stamina::Stamina;
+use dobongque_core::templates::Templates;
+use dobongque_core::version::Version;
+use dobongque_core::{AppData, DateTime, Game, Language, SyncCheckpoint, Task, TaskKind, Theme};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -647,7 +647,7 @@ impl State {
                 let mut error = None;
                 for Removed { game_id, task, .. } in &tasks {
                     let Some(game) = self.data.games.iter().find(|g| g.id == *game_id) else { continue };
-                    if let Err(err) = homework_core::ops::check_event(game, task) {
+                    if let Err(err) = dobongque_core::ops::check_event(game, task) {
                         error = Some(err.0);
                         break;
                     }
@@ -1015,8 +1015,8 @@ pub fn event_order(task: &TaskInfo) -> (u8, i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use homework_core::Weekday;
-    use homework_core::time::HOUR;
+    use dobongque_core::Weekday;
+    use dobongque_core::time::HOUR;
 
     const NOW: DateTime = DateTime::day(2026, 12, 24).plus(12 * HOUR);
 

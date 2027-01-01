@@ -1,10 +1,10 @@
 //! 문서의 명령 예제를 두 PowerShell에서 실제로 실행한다. 출력 인코딩과 인수 전달이 서로 다르다.
 
-use homework_core::client::SyncSettings;
-use homework_core::ids::new_id;
-use homework_core::ops::TaskOptions;
-use homework_core::templates::Templates;
-use homework_core::{DateTime, TaskKind};
+use dobongque_core::client::SyncSettings;
+use dobongque_core::ids::new_id;
+use dobongque_core::ops::TaskOptions;
+use dobongque_core::templates::Templates;
+use dobongque_core::{DateTime, TaskKind};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
@@ -15,7 +15,7 @@ use std::process::Command;
 #[track_caller]
 fn check(shell: &str) {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/CliChecks.ps1");
-    let output = Command::new(shell).args(["-NoProfile", "-File", script, "-Exe", env!("CARGO_BIN_EXE_hw")]).output();
+    let output = Command::new(shell).args(["-NoProfile", "-File", script, "-Exe", env!("CARGO_BIN_EXE_dq")]).output();
     let output = output.unwrap_or_else(|e| panic!("{shell}을 실행할 수 없다. {e}"));
     let text = [output.stdout, output.stderr].map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).concat();
     assert!(output.status.success(), "{text}");
@@ -35,7 +35,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("homework-cli-{}", new_id()));
+        let path = std::env::temp_dir().join(format!("dobongque-cli-{}", new_id()));
         fs::create_dir_all(&path).unwrap();
         Self(path)
     }
@@ -43,7 +43,7 @@ impl Folder {
     /// 종료 코드가 0이면 stdout, 아니면 stderr의 JSON. 토큰은 어디에도 나오지 않아야 한다.
     fn run(&self, args: &[&str]) -> Result<Value, String> {
         let output =
-            Command::new(env!("CARGO_BIN_EXE_hw")).arg("--data").arg(self.0.join("data.json")).args(args).output();
+            Command::new(env!("CARGO_BIN_EXE_dq")).arg("--data").arg(self.0.join("data.json")).args(args).output();
         let output = output.unwrap();
         let ok = output.status.success();
         let (text, other) = if ok { (output.stdout, output.stderr) } else { (output.stderr, output.stdout) };

@@ -1,8 +1,8 @@
 //! 답을 잃어 다시 보낸 요청, 다른 기기와 겹친 편집, 저절로 바뀌는 상태.
 
 use crate::support::*;
-use homework_core::time::{HOUR, MINUTE, format_time};
-use homework_core::{DateTime, Weekday};
+use dobongque_core::time::{HOUR, MINUTE, format_time};
+use dobongque_core::{DateTime, Weekday};
 use serde_json::{Value, json};
 
 const NONE: Value = Value::Null;

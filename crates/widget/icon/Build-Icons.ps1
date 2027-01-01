@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-$work = Join-Path ([IO.Path]::GetTempPath()) "homework-icons-$PID"
+$work = Join-Path ([IO.Path]::GetTempPath()) "dobongque-icons-$PID"
 $null = New-Item -ItemType Directory $work
 
 $ico = 16, 20, 24, 32, 40, 48, 64, 256

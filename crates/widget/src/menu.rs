@@ -8,9 +8,9 @@ use crate::state::State;
 use crate::text::Font;
 use crate::theme;
 use crate::ui::{Align, Frame, Tools, Ui};
-use homework_core::address::Address;
-use homework_core::note::Link;
-use homework_core::{DateTime, Game, Language, Theme, lang};
+use dobongque_core::address::Address;
+use dobongque_core::note::Link;
+use dobongque_core::{DateTime, Game, Language, Theme, lang};
 use std::borrow::Cow;
 
 /// 그림자가 번지는 바깥 여백 (DIP)
@@ -400,8 +400,8 @@ mod tests {
     use super::*;
     use crate::state::Update;
     use crate::ui::tests::tools;
-    use homework_core::version::Version;
-    use homework_core::{AppData, DateTime, Task};
+    use dobongque_core::version::Version;
+    use dobongque_core::{AppData, DateTime, Task};
 
     fn state() -> State {
         let task = Task { id: "t".into(), name: "보스".into(), ..Task::default() };

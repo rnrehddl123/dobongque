@@ -11,18 +11,18 @@ use crate::text::Font;
 use crate::theme;
 use crate::ui::{Align, Frame, STEPPER_HEIGHT, Stepper, Style, Tools, Ui};
 use crate::view::Look;
-use homework_core::address::{self, Address};
-use homework_core::clock;
-use homework_core::codes::{RedeemCode, how_to_enter, is_used, redeem_url, sources};
-use homework_core::input::{MAX_TARGET, split_target};
-use homework_core::model::CUTOFF;
-use homework_core::note::{self, MAX_NOTE};
-use homework_core::ops::{check_event, check_events};
-use homework_core::presets::{self, GamePreset};
-use homework_core::stamina::{self, Stamina, format_pace, parse_pace};
-use homework_core::templates::Templates;
-use homework_core::time::{DAY, format_remaining, format_time, parse_time};
-use homework_core::{DateTime, Game, Task, TaskKind, Weekday};
+use dobongque_core::address::{self, Address};
+use dobongque_core::clock;
+use dobongque_core::codes::{RedeemCode, how_to_enter, is_used, redeem_url, sources};
+use dobongque_core::input::{MAX_TARGET, split_target};
+use dobongque_core::model::CUTOFF;
+use dobongque_core::note::{self, MAX_NOTE};
+use dobongque_core::ops::{check_event, check_events};
+use dobongque_core::presets::{self, GamePreset};
+use dobongque_core::stamina::{self, Stamina, format_pace, parse_pace};
+use dobongque_core::templates::Templates;
+use dobongque_core::time::{DAY, format_remaining, format_time, parse_time};
+use dobongque_core::{DateTime, Game, Task, TaskKind, Weekday};
 use std::sync::Arc;
 
 fn gone() -> &'static str {
@@ -1813,7 +1813,7 @@ impl PresetForm {
     }
 
     /// 고른 일정이 넣을 게임의 시각으로도 시작한 뒤에 끝나는지. 하나라도 아니면 아무것도 넣지 않는다.
-    fn check(&self, state: &State) -> Result<(), homework_core::Invalid> {
+    fn check(&self, state: &State) -> Result<(), dobongque_core::Invalid> {
         for (preset, row) in self.templates.games.iter().zip(&self.rows) {
             let new = preset.create_game_with(|_| false);
             let game = preset_game(state, preset).unwrap_or(&new);
@@ -2473,7 +2473,7 @@ impl ServerForm {
 
     fn hint(field: Field) -> &'static str {
         match field {
-            Field::Server => "https://homework.example.com",
+            Field::Server => "https://dobongque.example.com",
             Field::User => tr!("계정이 없는 이전 서버면 비워 두세요", "Leave blank for older servers without accounts"),
             _ => "",
         }
@@ -2491,8 +2491,8 @@ impl ServerForm {
                 let url = address::complete(&self.url);
                 if url.is_empty() || Address::parse(&url).is_none() {
                     self.failed(tr!(
-                        "서버 주소를 확인하세요. (예: https://homework.example.com)",
-                        "Check the server address. (e.g. https://homework.example.com)"
+                        "서버 주소를 확인하세요. (예: https://dobongque.example.com)",
+                        "Check the server address. (e.g. https://dobongque.example.com)"
                     ));
                     return Outcome::Focus(Field::Server);
                 }
@@ -2547,11 +2547,11 @@ impl ServerForm {
 mod tests {
     use super::*;
     use crate::ui::tests::tools;
-    use homework_core::ops::{GameOptions, TaskOptions};
-    use homework_core::presets::PRESETS;
-    use homework_core::sync::{SyncRequest, merge};
-    use homework_core::time::{HOUR, MINUTE};
-    use homework_core::{AppData, Homework};
+    use dobongque_core::ops::{GameOptions, TaskOptions};
+    use dobongque_core::presets::PRESETS;
+    use dobongque_core::sync::{SyncRequest, merge};
+    use dobongque_core::time::{HOUR, MINUTE};
+    use dobongque_core::{AppData, Homework};
     use std::collections::HashSet;
 
     const NOW: DateTime = DateTime::day(2026, 12, 24).plus(12 * HOUR);
@@ -2805,7 +2805,7 @@ mod tests {
         assert_eq!(state.launch_path("a"), None);
         form.act(&FormAction::Submit, &mut state);
         assert_eq!(state.launch_path("a"), Some(r"C:\게임\게임.exe"));
-        assert!(!homework_core::json::to_wire(&state.data.games).contains("exe"));
+        assert!(!dobongque_core::json::to_wire(&state.data.games).contains("exe"));
         let mut form = edit(&state);
         form.act(&FormAction::ClearLaunch, &mut state);
         form.act(&FormAction::Submit, &mut state);
@@ -3142,7 +3142,7 @@ mod tests {
         form.act(&FormAction::Kind(TaskKind::Daily), &mut state);
         write(&mut form, &[(Field::Time, "19:00")]);
         assert_eq!(form.act(&FormAction::Submit, &mut state), Outcome::Close);
-        // 숨은 기간은 남겨 두지만 일일 숙제에는 쓰지 않는다. `hw.exe`와 서버도 같은 검사로 읽는다.
+        // 숨은 기간은 남겨 두지만 일일 숙제에는 쓰지 않는다. `dq.exe`와 서버도 같은 검사로 읽는다.
         let task = state.task(&id).unwrap().task.clone();
         let kept = (task.kind, task.reset_time_override.as_deref(), task.end_time_override.as_deref());
         assert_eq!(kept, (TaskKind::Daily, Some("19:00"), Some("18:00")));

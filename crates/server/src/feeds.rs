@@ -5,8 +5,8 @@
 use crate::accounts::{Account, Accounts};
 use crate::vault::{Vault, keyed_hash, random};
 use crate::{Broken, lock};
-use homework_core::DateTime;
-use homework_core::ids::hex;
+use dobongque_core::DateTime;
+use dobongque_core::ids::hex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -84,11 +84,11 @@ impl Feeds {
 mod tests {
     use super::*;
     use crate::accounts::Secret;
-    use homework_core::ids::new_id;
+    use dobongque_core::ids::new_id;
 
     #[test]
     fn 새로_만들면_전의_주소는_못_쓴다() {
-        let folder = std::env::temp_dir().join(format!("homework-feeds-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-feeds-{}", new_id()));
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         let accounts = Arc::new(Accounts::open(vault.clone()).unwrap());
         let [me, friend] =

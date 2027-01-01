@@ -2,12 +2,12 @@
 //!
 //! 위젯은 항상 로컬 파일로 동작한다. 연결이 끊겨도 쓸 수 있고, 다시 연결되면 그동안의 변경을 합친다.
 
-use homework_core::client::{Failure, FailureKind, SyncClient, SyncSettings, login};
-use homework_core::ids::new_id;
-use homework_core::sync::{PriorSync, SyncResult};
-use homework_core::templates::Templates;
-use homework_core::version::Version;
-use homework_core::{AppData, Game, SyncCheckpoint};
+use dobongque_core::client::{Failure, FailureKind, SyncClient, SyncSettings, login};
+use dobongque_core::ids::new_id;
+use dobongque_core::sync::{PriorSync, SyncResult};
+use dobongque_core::templates::Templates;
+use dobongque_core::version::Version;
+use dobongque_core::{AppData, Game, SyncCheckpoint};
 use std::convert::Infallible;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -348,7 +348,7 @@ pub fn download(url: String, token: String, report: impl FnOnce(News) + Send + '
 #[cfg(test)]
 mod tests {
     use super::*;
-    use homework_core::Game;
+    use dobongque_core::Game;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::mpsc::{Receiver, Sender, channel};
@@ -546,7 +546,7 @@ mod tests {
             synced(version);
             server.expect("GET /api/presets ");
             let games = &Templates::built_in().games[..count];
-            server.reply(200, &homework_core::json::to_wire(&games));
+            server.reply(200, &dobongque_core::json::to_wire(&games));
             let News::Templates(templates) = heard(&news) else { panic!() };
             assert!(templates.version == version && templates.games == games);
             if version == "old" {

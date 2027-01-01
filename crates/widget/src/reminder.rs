@@ -1,12 +1,12 @@
 //! 트레이로 알릴 것을 고른다: 초기화가 가까운데 남은 중요 숙제, 차오르는 행동력, 새로 나온 리딤코드. 같은 것은 한 번만 알린다.
 //!
-//! 무엇을 어떤 말로 알릴지는 서버의 외부 알림과 같은 `homework_core::alerts`가 정한다.
+//! 무엇을 어떤 말로 알릴지는 서버의 외부 알림과 같은 `dobongque_core::alerts`가 정한다.
 
 use crate::action::{Action, Id};
-use homework_core::alerts::{self, Alert, listed};
-use homework_core::stamina::Filling;
-use homework_core::templates::Templates;
-use homework_core::{AppData, DateTime};
+use dobongque_core::alerts::{self, Alert, listed};
+use dobongque_core::stamina::Filling;
+use dobongque_core::templates::Templates;
+use dobongque_core::{AppData, DateTime};
 
 /// 띄울 알림. 누르면 `action`을 한다.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,10 +71,10 @@ impl Reminders {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use homework_core::codes::RedeemCode;
-    use homework_core::stamina::Stamina;
-    use homework_core::time::{HOUR, MINUTE};
-    use homework_core::{Game, Task, TaskKind};
+    use dobongque_core::codes::RedeemCode;
+    use dobongque_core::stamina::Stamina;
+    use dobongque_core::time::{HOUR, MINUTE};
+    use dobongque_core::{Game, Task, TaskKind};
 
     fn game(id: &str, reset: &str, tasks: Vec<Task>) -> Game {
         Game { id: id.into(), name: format!("게임 {id}"), reset_time: reset.into(), tasks, ..Game::default() }

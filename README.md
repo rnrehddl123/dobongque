@@ -27,17 +27,17 @@
 - **리딤코드**: 서버 관리자가 적거나 [구독용 목록에서 모은](docs/SOURCES.md#리딤코드) 코드를 모두가 보고, 썼는지 표시합니다.
 - **알림**: PC는 트레이, 휴대폰은 디스코드·텔레그램·ntfy로 받습니다.
 - **동기화**: 홈 서버에 연결하면 PC와 휴대폰이 같은 목록을 씁니다. 연결이 끊겨도 위젯은 그대로 쓸 수 있습니다.
-- **명령줄 도구 `hw.exe`**: 모든 명령이 JSON으로 답해서 스크립트로 다루기 쉽습니다.
+- **명령줄 도구 `dq.exe`**: 모든 명령이 JSON으로 답해서 스크립트로 다루기 쉽습니다.
 
-서버 없이 위젯만 써도 됩니다. 이때 데이터는 `%APPDATA%\HomeworkWidget\data.json`에만 저장됩니다.
+서버 없이 위젯만 써도 됩니다. 이때 데이터는 `%APPDATA%\DobongQue\data.json`에만 저장됩니다.
 
 ## 설치
 
-[Releases](../../releases/latest)에서 `HomeworkWidget-버전.exe`를 받아 원하는 폴더에 두고 실행합니다. Windows 11(64비트)에서 확인했고, 관리자 권한은 필요 없습니다. 윈도우를 켤 때 함께 실행하려면 트레이 메뉴에서 고릅니다.
+[Releases](../../releases/latest)에서 `DobongQue-버전.exe`를 받아 원하는 폴더에 두고 실행합니다. Windows 11(64비트)에서 확인했고, 관리자 권한은 필요 없습니다. 윈도우를 켤 때 함께 실행하려면 트레이 메뉴에서 고릅니다.
 
 코드 서명이 없어서 "Windows의 PC 보호" 화면이 뜰 수 있습니다. 그때는 **추가 정보**를 누르고 **실행**을 누르면 됩니다.
 
-- `hw.exe`는 명령줄 도구입니다. 위젯과 같은 버전을 쓰세요. [사용법](docs/CLI.md)
+- `dq.exe`는 명령줄 도구입니다. 위젯과 같은 버전을 쓰세요. [사용법](docs/CLI.md)
 - 홈 서버는 이 저장소를 받아 Docker로 띄웁니다. [설치 방법](docs/SERVER.md)
 - 글꼴 Pretendard가 없으면 처음 켤 때 받을지 묻습니다.
 
@@ -59,7 +59,7 @@
 |---|---|
 | [홈 서버](docs/SERVER.md) | Docker로 설치, HTTPS, 백업, 계정, 템플릿, 휴대폰 알림, 달력 구독 |
 | [리딤코드와 일정 모으기](docs/SOURCES.md) | 모으는 방법, 읽을 곳을 고르는 기준, 넣지 않은 것과 까닭 |
-| [명령줄 도구](docs/CLI.md) | `hw.exe`의 예제, 명령별 결과, 옵션 |
+| [명령줄 도구](docs/CLI.md) | `dq.exe`의 예제, 명령별 결과, 옵션 |
 | [HTTP API](docs/API.md) | 서버의 모든 주소와 응답 |
 | [동작 규칙과 구조](docs/DESIGN.md) | 초기화 계산, 화면을 다루는 규칙, 동기화 |
 | [개발 안내](CONTRIBUTING.md) | 빌드와 테스트, 지킬 것, 새 버전 내기 |
@@ -69,7 +69,7 @@
 Rust(MSVC 툴체인)가 필요합니다.
 
 ```powershell
-cargo build --release --locked      # target\release\HomeworkWidget.exe
+cargo build --release --locked      # target\release\DobongQue.exe
 cargo test --workspace
 ```
 

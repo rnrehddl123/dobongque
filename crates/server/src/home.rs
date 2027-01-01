@@ -4,10 +4,10 @@ use crate::api::ApiError;
 use crate::shelf::Shelf;
 use crate::vault::Vault;
 use crate::{Broken, blocking, lock, stopped};
-use homework_core::ids::new_id;
-use homework_core::removed::Removed;
-use homework_core::sync::{self, SyncRequest, SyncSnapshot};
-use homework_core::{DateTime, Game, Invalid, SyncCheckpoint, Task, TaskKind, clock};
+use dobongque_core::ids::new_id;
+use dobongque_core::removed::Removed;
+use dobongque_core::sync::{self, SyncRequest, SyncSnapshot};
+use dobongque_core::{DateTime, Game, Invalid, SyncCheckpoint, Task, TaskKind, clock};
 use hyper::StatusCode;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -446,7 +446,7 @@ pub fn delete_old_data(vault: &Vault) -> Result<(), Broken> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use homework_core::time::{HOUR, MINUTE};
+    use dobongque_core::time::{HOUR, MINUTE};
 
     const NOON: DateTime = DateTime::day(2027, 1, 1).plus(12 * HOUR);
 

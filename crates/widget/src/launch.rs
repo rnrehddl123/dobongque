@@ -1,7 +1,7 @@
 //! 이 PC에 정해 둔 실행 파일로 게임을 연다. 고를 때와 열기 직전에 모두 내 컴퓨터의 .exe나 .lnk인지 다시 본다.
 
 use crate::window::{Window, wide};
-use homework_core::launch;
+use dobongque_core::launch;
 use std::path::Path;
 use std::ptr::null;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};

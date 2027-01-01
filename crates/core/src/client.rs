@@ -330,7 +330,7 @@ impl Server {
         address.path = address.path.trim_end_matches('/').to_owned();
         unsafe {
             let session = Handle::new(WinHttpOpen(
-                windows_sys::w!("HomeworkWidget"),
+                windows_sys::w!("DobongQue"),
                 WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                 null(),
                 null(),
@@ -713,7 +713,7 @@ mod tests {
 
     #[test]
     fn 접속_정보를_숙제_파일과_따로_둔다() {
-        let folder = std::env::temp_dir().join(format!("homework-client-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-client-{}", new_id()));
         let data = folder.join("data.json");
         assert_eq!(SyncSettings::load(&data), Ok(SyncSettings::default()));
         let settings = SyncSettings {
@@ -734,7 +734,7 @@ mod tests {
 
     #[test]
     fn 토큰은_잠가서_적는다() {
-        let folder = std::env::temp_dir().join(format!("homework-client-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-client-{}", new_id()));
         let (data, file) = (folder.join("data.json"), folder.join("data.sync.json"));
         SyncSettings::upgrade(&data).unwrap();
         assert!(!file.exists());

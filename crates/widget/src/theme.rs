@@ -2,7 +2,7 @@
 
 use crate::canvas::{Color, shrink};
 use crate::picture;
-use homework_core::{Game, TaskKind, Theme};
+use dobongque_core::{Game, TaskKind, Theme};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;

@@ -353,7 +353,7 @@ fn 행동력을_적는다() {
     let first = me.ok("POST", &path, json!({ "count": 180 }))["games"][0]["stamina"].clone();
     assert_eq!(keys(&first), "at count fullAt max saved seconds");
     assert_eq!((&first["count"], &first["max"], &first["seconds"]), (&json!(180), &json!(240), &json!(360)));
-    assert_eq!(time(&first["fullAt"]).since(time(&first["at"])), 6 * homework_core::time::HOUR);
+    assert_eq!(time(&first["fullAt"]).since(time(&first["at"])), 6 * dobongque_core::time::HOUR);
     let more = me.ok("POST", &path, json!({ "max": 300 }))["games"][0]["stamina"].clone();
     assert_eq!((&more["count"], &more["max"]), (&json!(180), &json!(300)));
     // 쓴 만큼 줄여 적어도 차던 것은 이어서 센다.
@@ -376,7 +376,7 @@ fn 설명서대로_부를_수_있다() {
     server.client().fail("GET", "/api", NONE, 401);
     // 올려 둔 위젯이 없을 때의 404를 없는 주소와 헷갈리지 않게 하나 넣어 둔다.
     std::fs::create_dir(server.widgets()).unwrap();
-    std::fs::write(server.widgets().join("HomeworkWidget-1.0.0.exe"), "MZ").unwrap();
+    std::fs::write(server.widgets().join("DobongQue-1.0.0.exe"), "MZ").unwrap();
     let guide = me.get("/api");
     let endpoints = guide["endpoints"].as_array().unwrap();
     assert!(endpoints.len() > 30 && text(&guide["templates"]).contains("newTasks"));

@@ -16,8 +16,8 @@ pub struct Help {
 }
 
 pub const HELP: Help = Help {
-    usage: "hw [--data 경로] [--dry-run] 명령 [옵션]  |  hw --help",
-    data: r"기본 경로는 %APPDATA%\HomeworkWidget\data.json입니다. --dry-run은 저장 없이 결과를 보여 줍니다.",
+    usage: "dq [--data 경로] [--dry-run] 명령 [옵션]  |  dq --help",
+    data: r"기본 경로는 %APPDATA%\DobongQue\data.json입니다. --dry-run은 저장 없이 결과를 보여 줍니다.",
     output: "성공 시 stdout의 {result,dryRun,saved}, 오류 시 stderr의 {error}와 종료 코드 1. PowerShell에서는 \
              ConvertFrom-Json으로 읽으세요.",
     ids: "show 또는 status에서 받은 게임·숙제 id를 사용하세요. --preset은 presets의 id입니다.",
@@ -40,7 +40,7 @@ pub const HELP: Help = Help {
              시작보다 늦은 --end-time이 꼭 있어야 합니다. 게임 기본 시각을 바꿔 하루짜리 일정이 시작하기 전에 끝나게 되는 것도 거부합니다. 시작 시각 전의 체크는 새 시즌에 반영하지 않습니다. 조사하거나 자동으로 모은 일정은 \
              고정 키로 event-put 또는 events-import를 쓰면 다시 넣어도 중복되지 않습니다.",
     api: "서버가 있으면 api 명령으로 모든 기기의 숙제와 모두가 함께 쓰는 템플릿을 바로 고칩니다. 위젯의 로그인을 쓰므로 토큰이 \
-          필요 없습니다. 먼저 'hw api --path /api'로 주소와 본문의 보기를 읽으세요. 본문은 UTF-8 JSON 파일로 줍니다.",
+          필요 없습니다. 먼저 'dq api --path /api'로 주소와 본문의 보기를 읽으세요. 본문은 UTF-8 JSON 파일로 줍니다.",
     commands: &[
         "show  전체 설정·게임·숙제와 마지막 저장 횟수",
         "status [--game ID] [--undone]  현재 횟수·중요/부가 진행률·다음 초기화·긴급 여부·시즌 기간. 보관한 게임은 --game으로 고를 때만",

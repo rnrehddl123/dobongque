@@ -10,12 +10,12 @@ use crate::state::Korean;
 use crate::vault::Vault;
 use crate::worker::{Quit, Worker, outgoing};
 use crate::{Broken, lock};
-use homework_core::address::Address;
-use homework_core::codes::{RedeemCode, is_code};
-use homework_core::json::Json;
-use homework_core::store::decode;
-use homework_core::time::{HOUR, parse_time};
-use homework_core::{DateTime, Invalid};
+use dobongque_core::address::Address;
+use dobongque_core::codes::{RedeemCode, is_code};
+use dobongque_core::json::Json;
+use dobongque_core::store::decode;
+use dobongque_core::time::{HOUR, parse_time};
+use dobongque_core::{DateTime, Invalid};
 use serde::{Deserialize, Serialize};
 use std::io::ErrorKind;
 use std::sync::{Arc, Mutex};
@@ -300,7 +300,7 @@ fn unescape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use homework_core::ids::new_id;
+    use dobongque_core::ids::new_id;
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
@@ -331,7 +331,7 @@ mod tests {
             sources.iter().map(|source| source.site.as_str()).collect::<Vec<_>>(),
             ["Example.com", "example.com"]
         );
-        assert!(!homework_core::json::to_wire(&Status::new(&sources[0])).contains("secret"), "주소의 토큰은 감춘다");
+        assert!(!dobongque_core::json::to_wire(&Status::new(&sources[0])).contains("secret"), "주소의 토큰은 감춘다");
         assert!(read(&[]).unwrap().is_empty());
         // Windows PowerShell이 붙이는 표시(BOM)도 읽는다.
         assert_eq!(parse(format!("\u{FEFF}{{\"codes\":[{good}]}}").as_bytes()).unwrap().len(), 1);
@@ -396,7 +396,7 @@ mod tests {
         assert_eq!((codes[1].rewards.as_str(), codes[1].verified, codes[1].expires_at), ("Gem ×150", true, Some(ends)));
         assert_eq!((codes[2].rewards.as_str(), codes[2].verified), ("", true));
         let long = read_rss(&feed(&item("LONG", "", &format!("Rewards: {}. Source: x", "가".repeat(400))))).unwrap();
-        homework_core::codes::check(&long).unwrap();
+        dobongque_core::codes::check(&long).unwrap();
         assert!(read_rss(&feed("")).unwrap().is_empty(), "코드가 없는 것은 오류가 아니다");
         for broken in [
             "",
@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn 실패하면_전에_모은_것을_두고_뺀_곳의_것은_지운다() {
-        let folder = std::env::temp_dir().join(format!("homework-collect-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-collect-{}", new_id()));
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         let write = |list: &str| std::fs::write(vault.path(FILE), format!(r#"{{"codes":[{list}]}}"#)).unwrap();
         let source = |preset: &str| {
@@ -497,7 +497,7 @@ mod tests {
         let source =
             &parse(br#"{"codes":[{"preset":"harbor","format":"rss","url":"https://example.com/a"}]}"#).unwrap()[0];
         let mut status = Status::new(source);
-        let text = |status: &Status| homework_core::json::to_wire(status);
+        let text = |status: &Status| dobongque_core::json::to_wire(status);
         let blank =
             r#"{"preset":"harbor","site":"example.com","count":null,"checkedAt":null,"succeededAt":null,"error":null}"#;
         assert_eq!(text(&status), blank);

@@ -1,7 +1,7 @@
 //! 위젯의 화면과 동작. 창을 띄우지 않고도 시험할 수 있게 실행 파일과 나눠 둔다.
 
 #[macro_use]
-extern crate homework_core;
+extern crate dobongque_core;
 
 pub mod action;
 pub mod app;

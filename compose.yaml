@@ -1,28 +1,28 @@
 services:
-  homework:
+  dobongque:
     build: .
     restart: unless-stopped
     ports:
-      - "${HW_BIND:-127.0.0.1}:${HW_PORT:-8080}:8080"
+      - "${DQ_BIND:-127.0.0.1}:${DQ_PORT:-8080}:8080"
     environment:
-      HW_DATA_KEY: "${HW_DATA_KEY:?Set HW_DATA_KEY in .env}"
-      HW_TRUSTED_PROXY: "${HW_TRUSTED_PROXY:-}"
-      HW_NOTIFY: "${HW_NOTIFY:-}"
-      HW_SIGNUP: "${HW_SIGNUP:-}"
+      DQ_DATA_KEY: "${DQ_DATA_KEY:?Set DQ_DATA_KEY in .env}"
+      DQ_TRUSTED_PROXY: "${DQ_TRUSTED_PROXY:-}"
+      DQ_NOTIFY: "${DQ_NOTIFY:-}"
+      DQ_SIGNUP: "${DQ_SIGNUP:-}"
     volumes:
-      - "${HW_DATA_PATH:-homework-data}:/data"
+      - "${DQ_DATA_PATH:-dobongque-data}:/data"
       # 웹에서 내려받을 위젯. 서버는 읽기만 한다.
-      - "${HW_CLIENT_PATH:-./client}:/client:ro"
+      - "${DQ_CLIENT_PATH:-./client}:/client:ro"
     read_only: true
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     healthcheck:
-      test: ["CMD", "/homework-server", "health"]
+      test: ["CMD", "/dobongque-server", "health"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
 volumes:
-  homework-data:
+  dobongque-data:

@@ -316,7 +316,7 @@ async function api(path, body, method = body === undefined ? 'GET' : 'POST', exp
   const mine = session;
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  if (state?.accountId) headers['X-Homework-Account'] = state.accountId;
+  if (state?.accountId) headers['X-DobongQue-Account'] = state.accountId;
   if (expected !== undefined) headers['If-Match'] = `"${expected}"`;
   let response, text;
   try {
@@ -883,7 +883,7 @@ const left = (task) => (task.nextReset ? Date.parse(task.nextReset) - now() : In
 // 초기화보다 먼저 입장이 막히는 숙제. 상태를 받은 뒤에 마감이 지났을 수 있으므로 지금 시각과도 견준다. 이미 한 숙제인지는 보지 않는다.
 const closesAt = (task) => (task.deadline ? Date.parse(task.deadline) : Infinity);
 const closed = (task) => Boolean(task.pastCutoff) || closesAt(task) <= now();
-// 늦어도 언제까지 해야 하는지. 입장이 마감됐으면 더 할 수 없으므로 재촉하지 않는다 (homework_core의 progress와 같은 규칙).
+// 늦어도 언제까지 해야 하는지. 입장이 마감됐으면 더 할 수 없으므로 재촉하지 않는다 (dobongque_core의 progress와 같은 규칙).
 const dueAt = (task) => (closed(task) ? Infinity : Math.min(closesAt(task), resetAt(task)));
 
 // 일주일 안에 끝나는데 아직 안 한 시즌 숙제 (판정은 서버가 한다). 마지막 날에는 "오늘까지"라고 따로 적으므로 D-day를 비운다.
@@ -991,11 +991,11 @@ function staminaText(stamina) {
 }
 
 const isFull = (stamina) => Date.parse(stamina.fullAt) <= now();
-// 85%부터 곧 가득 찬다고 본다 (homework_core의 Stamina::is_nearly_full과 같은 값).
+// 85%부터 곧 가득 찬다고 본다 (dobongque_core의 Stamina::is_nearly_full과 같은 값).
 const nearlyFull = (stamina) => staminaNow(stamina) * 100 >= stamina.max * 85;
 const unusedCodes = (game) => game.codes.filter((code) => !code.used).length;
 
-// "7:12"는 7분 12초, "6"은 6분 (homework_core의 parse_pace와 같은 규칙).
+// "7:12"는 7분 12초, "6"은 6분 (dobongque_core의 parse_pace와 같은 규칙).
 function parsePace(text) {
   const match = /^\s*(\d{1,4})(?::([0-5]?\d))?\s*$/.exec(text);
   const seconds = match ? Number(match[1]) * 60 + Number(match[2] ?? 0) : 0;
@@ -1005,7 +1005,7 @@ const formatPace = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 
 
 // ───── 노트 ─────
 
-// 주소의 서버 이름. 열 수 있는 웹 주소가 아니면 null (homework_core의 Address::parse와 같은 규칙).
+// 주소의 서버 이름. 열 수 있는 웹 주소가 아니면 null (dobongque_core의 Address::parse와 같은 규칙).
 function hostOf(url) {
   if (!url || /[\\\p{Cc}]/u.test(url)) return null;
   const authority = /^https?:\/\/([^/?#]*)/i.exec(url)?.[1] ?? '';
@@ -1017,7 +1017,7 @@ function hostOf(url) {
 
 const isYoutube = (url) => /(^|\.)(youtube\.com|youtu\.be)$/i.test(hostOf(url) ?? '');
 
-// 노트에 섞어 적은 웹 주소 (homework_core의 note::links와 같은 규칙).
+// 노트에 섞어 적은 웹 주소 (dobongque_core의 note::links와 같은 규칙).
 function noteLinks(text) {
   const found = [];
   for (const [whole] of (text ?? '').matchAll(/https?:\/\/[^\s\p{Cc}<>"]*/giu)) {
@@ -1034,7 +1034,7 @@ function noteLinks(text) {
 }
 
 // 영상 링크 칸이 없을 때 노트에 적은 유튜브 주소를 나눈다. 그 주소만 있는 첫 줄을 빼고 나머지를 노트로 남긴다
-// (homework_core의 note::split_video와 같은 규칙).
+// (dobongque_core의 note::split_video와 같은 규칙).
 function splitVideo(note) {
   const lines = (note ?? '').split('\n');
   const at = lines.findIndex((line) => noteLinks(line)[0]?.youtube && noteLinks(line)[0].url === line.trim());
@@ -2281,7 +2281,7 @@ function openStamina(game) {
   const show = () => {
     const [value, top, each] = [number(count), number(max), parsePace(pace.value)];
     const known = value !== null && Boolean(top && each), tick = (each ?? 0) * 1000;
-    // 쓴 만큼 줄었을 뿐이면 차던 1을 이어서 센다 (homework_core의 Stamina::following과 같은 규칙).
+    // 쓴 만큼 줄었을 뿐이면 차던 1을 이어서 센다 (dobongque_core의 Stamina::following과 같은 규칙).
     const passed = known && stamina && each === stamina.seconds && !isFull(stamina) && value <= staminaNow(stamina)
       ? (tick - (Date.parse(stamina.fullAt) - now()) % tick) % tick : 0;
     const until = (count) => (count - value) * tick - passed;
@@ -2360,7 +2360,7 @@ const KINDS = [['Daily', tr('일일', 'Daily'), tr('하루에', 'a day')], ['Wee
   ['Season', tr('시즌', 'Season'), tr('기간 안에', 'within the period')]];
 const kindLabel = (task) => KINDS.find(([kind]) => kind === task.kind)[1];
 
-// "주간 보스 3회"처럼 끝에 적은 횟수를 나눈다 (homework_core의 split_target과 같은 규칙).
+// "주간 보스 3회"처럼 끝에 적은 횟수를 나눈다 (dobongque_core의 split_target과 같은 규칙).
 function splitTarget(text) {
   const name = text.trim();
   const match = /^(.*\S)\s+(?:([0-9]{1,3})\s*회|[x×]([0-9]{1,3}))$/i.exec(name);
@@ -2567,7 +2567,7 @@ const momentText = (wall) => {
   return `${dateText(date)} (${WEEKDAYS[date.getUTCDay()]}) ${date.toISOString().slice(11, 16)}`;
 };
 
-// 창에 적은 대로 저장하면 다음에 언제 초기화되는지 (homework_core의 clock::next_reset과 같은 규칙). wall은 지금의 한국 시각이다.
+// 창에 적은 대로 저장하면 다음에 언제 초기화되는지 (dobongque_core의 clock::next_reset과 같은 규칙). wall은 지금의 한국 시각이다.
 function nextReset(game, { kind, resetTimeOverride, resetWeekday, resetDay, biweeklyAnchor }, wall) {
   const time = clockMs(resetTimeOverride || (kind === 'Monthly' && game.monthlyResetTime) || game.resetTime);
   const today = Math.floor(wall / DAY), coming = today * DAY + time > wall ? today : today + 1; // 정각은 새 주기에 속한다

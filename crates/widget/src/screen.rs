@@ -8,9 +8,9 @@ use crate::state::{Panel, State};
 use crate::strip::Strip;
 use crate::ui::{Frame, Tools};
 use crate::view::{self, Look};
-use homework_core::DateTime;
-use homework_core::input::MAX_TARGET;
-use homework_core::time::MINUTE;
+use dobongque_core::DateTime;
+use dobongque_core::input::MAX_TARGET;
+use dobongque_core::time::MINUTE;
 use std::borrow::Cow;
 
 /// 이만큼 움직여야 끌기로 본다. 그 전에는 클릭이다. (DIP)
@@ -683,10 +683,10 @@ mod tests {
     use crate::forms::Outcome;
     use crate::theme;
     use crate::ui::tests::tools;
-    use homework_core::ops::TaskOptions;
-    use homework_core::templates::Templates;
-    use homework_core::time::{HOUR, SECOND};
-    use homework_core::{AppData, Game, Task, TaskKind};
+    use dobongque_core::ops::TaskOptions;
+    use dobongque_core::templates::Templates;
+    use dobongque_core::time::{HOUR, SECOND};
+    use dobongque_core::{AppData, Game, Task, TaskKind};
     use std::sync::Arc;
 
     const NOW: DateTime = DateTime::day(2026, 12, 24).plus(12 * HOUR);
@@ -1032,7 +1032,7 @@ mod tests {
         hand.screen.state.update_game("a", |game| game.preset_id = Some("harbor".into()));
         let mut templates = Templates::built_in().clone();
         let harbor = templates.games.iter_mut().find(|preset| preset.id == "harbor").unwrap();
-        harbor.codes = vec![homework_core::codes::RedeemCode {
+        harbor.codes = vec![dobongque_core::codes::RedeemCode {
             code: "GIFT".into(),
             rewards: String::new(),
             verified: true,
@@ -1051,7 +1051,7 @@ mod tests {
         assert!(matches!(form(hand.click(Action::OpenStamina(id("a")))), Form::Stamina(_)));
         assert!(matches!(form(hand.click(Action::OpenCodes(Some(id("a"))))), Form::Codes(_)));
         // 모아보기에는 모든 게임의 것이 보인다.
-        let stamina = homework_core::stamina::Stamina { count: 1, max: 240, seconds: 360, at: NOW };
+        let stamina = dobongque_core::stamina::Stamina { count: 1, max: 240, seconds: 360, at: NOW };
         assert!(hand.screen.state.set_stamina("b", Some(stamina)));
         hand.click(Action::ShowToday);
         hand.wait(1000);

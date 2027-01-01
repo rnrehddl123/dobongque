@@ -5,8 +5,8 @@ use crate::{Broken, lock};
 use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
-use homework_core::DateTime;
-use homework_core::ids::new_id;
+use dobongque_core::DateTime;
+use dobongque_core::ids::new_id;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::sync::{Arc, Mutex};
@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn 없는_아이디도_똑같이_계산한다() {
-        let folder = std::env::temp_dir().join(format!("homework-accounts-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("dobongque-accounts-{}", new_id()));
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         let accounts = Accounts::open(vault).unwrap();
         // 계산할 차례를 주지 않으면 답도 나오지 않아야 한다.

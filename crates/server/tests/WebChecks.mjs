@@ -13,12 +13,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 const [serverPath, chromePath, output] = process.argv.slice(2);
 assert(serverPath && chromePath, '서버 실행 파일과 Chrome 경로를 주세요.');
 const temp = resolve(tmpdir());
-const root = await mkdtemp(join(temp, 'homework-web-'));
+const root = await mkdtemp(join(temp, 'dobongque-web-'));
 const children = [];
 const key = randomBytes(32).toString('hex');
 const password = randomBytes(18).toString('base64url');
-const env = { ...process.env, HW_DATA_DIR: join(root, 'data'), HW_DATA_KEY: key, HW_NOTIFY: 'off',
-  HW_SIGNUP: 'on', HW_TRUSTED_PROXY: '', HW_LISTEN: '127.0.0.1:0', HW_CLIENT_DIR: join(root, 'client') };
+const env = { ...process.env, DQ_DATA_DIR: join(root, 'data'), DQ_DATA_KEY: key, DQ_NOTIFY: 'off',
+  DQ_SIGNUP: 'on', DQ_TRUSTED_PROXY: '', DQ_LISTEN: '127.0.0.1:0', DQ_CLIENT_DIR: join(root, 'client') };
 const errors = [];
 let socket;
 
@@ -151,7 +151,9 @@ try {
   // 전 버전이 남긴 보관함은 새 서비스 워커가 지운다. 화면을 처음 열기 전에 만들어 둔다.
   await send('Page.navigate', { url: base + '/style.css' });
   await wait('location.pathname === "/style.css" && document.readyState === "complete"');
-  await run('caches.open("homework-shell-v0").then(cache => cache.put("/", new Response("옛 화면"))).then(() => true)');
+  for (const name of ['homework-shell-v1', 'dobongque-shell-v0']) {
+    await run(`caches.open("${name}").then(cache => cache.put("/", new Response("옛 화면"))).then(() => true)`);
+  }
   await send('Page.navigate', { url: base + '/' });
   await wait('document.querySelector("#login")?.hidden === false');
   const worker = await fetch(base + '/sw.js');
@@ -161,7 +163,7 @@ try {
   await wait('!!navigator.serviceWorker.controller');
   assert.equal(await run('navigator.serviceWorker.controller.scriptURL'), base + '/sw.js');
   assert.equal(await run('navigator.serviceWorker.ready.then(registration => registration.scope)'), base + '/');
-  assert.deepEqual(await run('caches.keys()'), ['homework-shell-v1']);
+  assert.deepEqual(await run('caches.keys()'), ['dobongque-shell-v1']);
   await shot('login');
   await login('web-test');
   await wait('document.querySelectorAll(".tab").length >= 6');
@@ -985,13 +987,13 @@ try {
   await send('Page.reload');
   await wait('document.querySelector("#login")?.hidden === false');
   // 서버가 켜져 있으면 보관한 것이 달라도 서버의 화면을 쓰고, 보관한 것도 새것으로 바꾼다.
-  await run('caches.open("homework-shell-v1").then(cache => cache.put("/", new Response("옛 화면"))).then(() => true)');
+  await run('caches.open("dobongque-shell-v1").then(cache => cache.put("/", new Response("옛 화면"))).then(() => true)');
   await send('Page.reload');
   await wait('document.querySelector("#login")?.hidden === false');
   await wait('caches.match("/").then(kept => kept.text()).then(text => text.includes("app.js"))');
   // 화면 틀만 보관한다. 지금까지 쓴 API의 답은 하나도 남지 않는다.
   assert(await run('fetch("/health").then(reply => reply.ok)'));
-  const stored = await run(`caches.open("homework-shell-v1").then(cache => cache.keys())
+  const stored = await run(`caches.open("dobongque-shell-v1").then(cache => cache.keys())
     .then(list => list.map(request => new URL(request.url).pathname))`);
   for (const path of ['/', '/app.js', '/theme.js', '/style.css', '/manifest.webmanifest', '/app-192.png']) assert(stored.includes(path), path);
   assert(stored.every(path => !path.startsWith('/api') && path !== '/health'), stored.join(' '));
@@ -1007,7 +1009,7 @@ try {
     assert(await run('fetch(' + JSON.stringify(path) + ').then(() => false, () => true)'), path + '에 보관한 답을 줌');
   }
   await shot('offline');
-  assert.equal(await launch(serverPath, [], 'stdout', /http:\/\/127\.0\.0\.1:\d+/, { ...env, HW_LISTEN: new URL(base).host }), base);
+  assert.equal(await launch(serverPath, [], 'stdout', /http:\/\/127\.0\.0\.1:\d+/, { ...env, DQ_LISTEN: new URL(base).host }), base);
   await wait('document.querySelector("#login").hidden === false', 15);
   await login('web-test');
   assert.deepEqual(errors, []);
@@ -1021,7 +1023,7 @@ try {
       await exited;
     }
   }
-  if (dirname(root) === temp && basename(root).startsWith('homework-web-')) {
+  if (dirname(root) === temp && basename(root).startsWith('dobongque-web-')) {
     await rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
   }
 }

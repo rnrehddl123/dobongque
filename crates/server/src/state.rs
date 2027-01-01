@@ -2,14 +2,14 @@
 
 use crate::accounts::Account;
 use crate::home::Database;
-use homework_core::codes::{self, RedeemCode};
-use homework_core::icon;
-use homework_core::import::ImportResult;
-use homework_core::json::to_wire;
-use homework_core::removed::Removed;
-use homework_core::stamina::{self, Stamina, StaminaKind};
-use homework_core::templates::Templates;
-use homework_core::{DateTime, Game, Task, TaskKind, Weekday, clock};
+use dobongque_core::codes::{self, RedeemCode};
+use dobongque_core::icon;
+use dobongque_core::import::ImportResult;
+use dobongque_core::json::to_wire;
+use dobongque_core::removed::Removed;
+use dobongque_core::stamina::{self, Stamina, StaminaKind};
+use dobongque_core::templates::Templates;
+use dobongque_core::{DateTime, Game, Task, TaskKind, Weekday, clock};
 use serde::{Serialize, Serializer};
 
 /// 한국 시각에 +09:00을 붙인다.
