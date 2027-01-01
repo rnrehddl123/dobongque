@@ -7,7 +7,7 @@ use crate::json::to_wire;
 use crate::model::AppData;
 use crate::seal;
 use crate::store::write_atomically;
-use crate::sync::{SyncRequest, SyncResult, SyncSnapshot};
+use crate::sync::{PriorSync, SyncRequest, SyncResult, SyncSnapshot};
 use crate::templates::Templates;
 use crate::version::Version;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -80,6 +80,11 @@ const UNREACHABLE: Failure = fail(
     FailureKind::Unreachable,
     "서버에 연결할 수 없습니다. 나중에 다시 시도하세요.",
     "Couldn't connect to the server. Try again later.",
+);
+const TOO_LARGE: Failure = fail(
+    FailureKind::Rejected,
+    "숙제 데이터가 너무 커서 동기화할 수 없어요. 오래된 일정이나 긴 노트를 정리하세요.",
+    "Your task data is too large to sync. Try removing old events or long notes.",
 );
 const CANCELLED: Failure = fail(FailureKind::Cancelled, "동기화를 멈췄습니다.", "Sync was stopped.");
 
@@ -413,6 +418,7 @@ fn read<T: DeserializeOwned>((status, body): (u32, Vec<u8>)) -> Result<T, Failur
             "인증에 실패했습니다. 다시 로그인하세요.",
             "Authentication failed. Please sign in again.",
         )),
+        413 => Err(TOO_LARGE),
         429 => Err(fail(
             FailureKind::Throttled,
             "시도가 너무 잦습니다. 잠시 후 다시 시도하세요.",
@@ -503,9 +509,20 @@ impl SyncClient {
         lock(&self.server.pending).stopped = false;
     }
 
-    /// 로컬의 게임을 보내고 합친 결과를 받는다. 그 사이 새 편집이 있었다면 결과를 버리고 다시 부른다.
+    /// 로컬의 게임을 보내고 합친 결과를 받는다. 그 사이 새 편집이 있었다면 `sync::rebase`로 결과 위에 얹는다.
     pub fn sync(&self, local: &AppData) -> Result<SyncResult, Failure> {
-        let request = SyncRequest { basis: local.sync_base.clone(), games: local.games.clone() };
+        self.sync_with(local, None, None)
+    }
+
+    /// `sync`와 같고, 답을 받지 못했을 때 서버가 저장했는지 나중에 알아볼 수 있게 이 요청의 식별자를 붙인다.
+    /// 직전 요청의 답을 받지 못했으면 그때의 식별자와 보낸 게임을 `prior`에 넣는다. 둘 다 이전 서버는 무시한다.
+    pub fn sync_with(
+        &self,
+        local: &AppData,
+        request_id: Option<String>,
+        prior: Option<PriorSync>,
+    ) -> Result<SyncResult, Failure> {
+        let request = SyncRequest { basis: local.sync_base.clone(), games: local.games.clone(), request_id, prior };
         let reply = self.server.send("POST", "api/sync", Some(&self.token), Some(&to_wire(&request)))?;
         SyncResult::new(local, read::<SyncSnapshot>(reply)?).map_err(|_| BAD_DATA)
     }
@@ -574,6 +591,7 @@ impl SyncClient {
 mod tests {
     use super::*;
     use crate::ids::new_id;
+    use crate::model::{Game, Task};
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::thread;
@@ -645,6 +663,52 @@ mod tests {
             });
             assert_eq!(client.call("POST", "/api/x", Some(&sent)), Ok((201, reply.clone().into_bytes())));
         });
+    }
+
+    #[test]
+    fn 요청의_식별자를_보내고_너무_크면_까닭을_알린다() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = SyncClient::new(&format!("http://{}", listener.local_addr().unwrap()), "token").unwrap();
+        let task = Task { id: "t".into(), name: "숙제".into(), ..Task::default() };
+        let game = Game { id: "g".into(), name: "게임".into(), tasks: vec![task], ..Game::default() };
+        let local = AppData { games: vec![game], ..AppData::default() };
+        let send = |status: &str, reply: &str, sync: &dyn Fn() -> Result<SyncResult, Failure>| {
+            thread::scope(|scope| {
+                let server = scope.spawn(|| {
+                    let mut stream = listener.accept().unwrap().0;
+                    let (mut request, mut part) = (Vec::new(), [0; 4096]);
+                    let body = loop {
+                        let read = stream.read(&mut part).unwrap();
+                        assert!(read > 0);
+                        request.extend_from_slice(&part[..read]);
+                        let end = request.windows(4).position(|end| end == b"\r\n\r\n").map(|end| end + 4);
+                        // 본문이 모두 왔으면 온전한 JSON이다.
+                        if let Some(body) =
+                            end.and_then(|end| serde_json::from_slice::<SyncRequest>(&request[end..]).ok())
+                        {
+                            break body;
+                        }
+                    };
+                    write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{reply}", reply.len()).unwrap();
+                    body
+                });
+                (sync(), server.join().unwrap())
+            })
+        };
+        let empty = r#"{"serverId":"s","revision":1,"games":[]}"#;
+        let (result, request) = send("200 OK", empty, &|| client.sync(&local));
+        assert!(result.is_ok() && request.games == local.games);
+        assert!(request.request_id.is_none() && request.prior.is_none());
+
+        let prior = PriorSync { request_id: "1".into(), games: local.games.clone() };
+        let sync = || client.sync_with(&local, Some("2".into()), Some(prior.clone()));
+        let (result, request) = send("200 OK", empty, &sync);
+        assert!(result.is_ok() && request.request_id.as_deref() == Some("2") && request.prior.as_ref() == Some(&prior));
+
+        let (result, _) = send("413 Payload Too Large", "", &sync);
+        let failure = result.unwrap_err();
+        assert!(failure == TOO_LARGE && failure.kind == FailureKind::Rejected);
+        assert!(failure.text().starts_with("숙제 데이터가 너무 커서 동기화할 수 없어요."), "{failure}");
     }
 
     #[test]

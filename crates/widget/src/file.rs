@@ -71,6 +71,17 @@ impl File {
         }
     }
 
+    /// 보관할 자리에 이미 다른 내용이 있으면 새 이름으로 옮긴다. 백업을 되돌렸으면 아직 서버에 보내지 못한 숙제일 수 있다.
+    fn keep_shelved(&self, shelf: &Store, data: &AppData) -> Result<(), StoreError> {
+        let differs = |(old, _): (AppData, Version)| {
+            (&old.games, &old.sync_base, &old.launch_paths) != (&data.games, &data.sync_base, &data.launch_paths)
+        };
+        if shelf.path().is_file() && shelf.reload().map_or(true, differs) {
+            std::fs::rename(shelf.path(), self.spare()?.path())?;
+        }
+        Ok(())
+    }
+
     /// 지금 계정의 숙제를 따로 보관하고 `account`의 것으로 바꾼다. 전에 보관한 것이 없으면 비운다. 첫 동기화 때 서버의 것이 들어온다.
     /// 실패하면 지금 숙제가 그대로 남는다.
     pub fn switch(&mut self, state: &mut State, account: &str) -> Result<(), StoreError> {
@@ -81,6 +92,7 @@ impl File {
             None => Some(self.spare()?),
         };
         if let Some(keep) = keep {
+            self.keep_shelved(&keep, &state.data)?;
             keep.save(&mut state.data.clone(), None)?;
         }
         let shelf = self.shelf(account)?;
@@ -92,12 +104,19 @@ impl File {
         state.adopt(theirs.games, theirs.sync_base);
         // 실행 파일은 게임을 따라간다. 그 계정을 다시 쓸 때 또 고르지 않아도 된다.
         state.data.launch_paths = theirs.launch_paths;
-        if let Err(error) = self.save(state) {
-            state.adopt(old.0, old.1);
-            state.data.launch_paths = old.2;
-            return Err(error);
+        // 계정 전환 중 외부에서 이전 계정 파일을 고쳤으면 일반 병합(combine)으로 섞지 않고 전환을 취소한다.
+        match self.store.save(&mut state.data, Some(self.version)) {
+            Ok(version) => {
+                (self.version, state.unsaved) = (version, false);
+                self.saved.clone_from(&state.data);
+            }
+            Err(error) => {
+                state.adopt(old.0, old.1);
+                state.data.launch_paths = old.2;
+                return Err(error);
+            }
         }
-        // 지우지 못해도 다음에 바꿀 때 덮어쓴다.
+        // 지우지 못해도 다음에 바꿀 때 덮어쓰거나 옮겨 둔다.
         let _ = std::fs::remove_file(shelf.path());
         Ok(())
     }
@@ -137,7 +156,7 @@ fn combine(saved: &AppData, mine: &AppData, theirs: &AppData) -> AppData {
         mine.launch_paths.keys().chain(theirs.launch_paths.keys()).filter_map(launch).collect();
     const HERE: &str = "file";
     let basis = Some(SyncCheckpoint { server_id: HERE.into(), games: saved.games.clone() });
-    let request = SyncRequest { basis, games: mine.games.clone() };
+    let request = SyncRequest { basis, games: mine.games.clone(), ..SyncRequest::default() };
     // 합칠 수 없는 내용이면 사용자가 보고 있는 것을 남긴다.
     let games = merge(HERE, theirs.games.clone(), &HashSet::new(), request).unwrap_or_else(|_| mine.games.clone());
     AppData {

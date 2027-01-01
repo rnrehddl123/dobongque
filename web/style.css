@@ -241,12 +241,14 @@ header .chip { white-space: nowrap; }
   background: color-mix(in srgb, var(--kind) 22%, transparent);
 }
 .task.done .meta { opacity: 0.55; }
-/* 이름 옆에 자리가 있으면 한 줄로, 없으면 아랫줄에 적는다. ::after는 체크한 뒤의 긴 말이 들어갈 폭을 잡아 둔다. */
+/* 이름 옆에 자리가 있으면 한 줄로, 없으면 아랫줄에 적는다. 그래도 길면 남은 시간만 줄을 나눈다.
+   ::after는 체크하기 전과 뒤의 말 가운데 긴 것의 자리를 잡고, 지금 말은 그 위에 얹는다. */
 .task.beside .body { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
 .task.beside .name { min-width: 0; }
 .task.beside .meta { margin-top: 0; white-space: nowrap; }
-.when[data-wide] { display: inline-grid; }
-.when[data-wide]::after { content: attr(data-wide); height: 0; visibility: hidden; }
+.when[data-wide] { position: relative; min-width: 0; white-space: normal; }
+.when[data-wide]::after { content: attr(data-wide); visibility: hidden; }
+.when[data-wide] > span { position: absolute; inset: 0; display: grid; align-items: center; }
 .kind-Weekly { --kind: var(--weekly); }
 .kind-Monthly { --kind: var(--monthly); }
 .kind-Biweekly { --kind: var(--biweekly); }
@@ -551,6 +553,9 @@ div.item:active { background: none; } /* 누를 수 없는 줄 */
 .template .chev { font-size: 20px; color: var(--sub); }
 .template .take { flex: 0 0 auto; font-size: 14px; font-weight: 600; color: var(--accent); }
 .detail { font-size: 12.5px; color: var(--sub); }
+/* 보관한 게임: 누르면 꺼내고, 오른쪽 버튼으로 돌아올 날을 정한다 */
+.paused-line { display: flex; align-items: center; }
+.paused-line .item { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sheet hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 
 /* 횟수 바로 고르기 */
@@ -577,7 +582,9 @@ div.item:active { background: none; } /* 누를 수 없는 줄 */
 .period { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .weeks, .period > .hint { grid-column: 1 / -1; }
 .weeks { display: flex; gap: 6px; }
-.period > .hint:empty { display: none; }
+.period > .hint:empty, .preview:empty { display: none; }
+/* 적은 대로면 언제 초기화되는지 */
+.preview { padding: 9px 12px; border-radius: 10px; background: var(--quiet); line-height: 1.5; white-space: pre-line; }
 .weeks .chip { flex: 1; padding: 9px 0; }
 .amount-line { display: flex; align-items: center; gap: 12px; }
 .fields .stepper { margin: 0; }
@@ -600,7 +607,6 @@ div.item:active { background: none; } /* 누를 수 없는 줄 */
 .source { display: flex; flex-direction: column; gap: 3px; padding: 9px 6px; border-bottom: 1px solid var(--faint-line); }
 .source .head { display: flex; align-items: center; gap: 4px 8px; }
 .source .head .detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.source .tag { flex: 0 0 auto; }
 .source p { margin: 0; overflow-wrap: anywhere; }
 
 /* 일정을 넣을 게임 고르기 */
@@ -613,6 +619,8 @@ div.item:active { background: none; } /* 누를 수 없는 줄 */
 
 .segments { display: flex; gap: 6px; }
 .segments label { flex: 1; position: relative; }
+.segments.weekdays { gap: 4px; }
+.segments.weekdays label { min-width: 0; }
 .segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .segments span { display: grid; place-items: center; height: 42px; border-radius: 10px; background: var(--field); }
 .segments input:checked + span { background: var(--accent); color: var(--on-color); font-weight: 600; }

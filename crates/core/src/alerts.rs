@@ -32,7 +32,7 @@ pub fn title(korean: &'static str) -> &'static str {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Alert<'a> {
     pub game: &'a Game,
-    /// 초기화되거나 차는 때. 같은 게임의 같은 때는 한 번만 알린다.
+    /// 초기화되거나 입장이 마감되거나 차는 때. 같은 게임의 같은 때는 한 번만 알린다.
     pub at: DateTime,
     pub line: String,
 }
@@ -47,32 +47,36 @@ pub fn listed(mut lines: Vec<String>) -> String {
     lines.join("\n")
 }
 
-fn loud(games: &[Game]) -> impl Iterator<Item = &Game> {
-    games.iter().filter(|game| game.alerts())
+fn loud(games: &[Game], now: DateTime) -> impl Iterator<Item = &Game> {
+    games.iter().filter(move |game| game.alerts_at(now))
 }
 
-/// 중요 숙제가 남았는데 `minutes`분 안에 초기화되는 게임. 한 게임이라도 초기화 시각이 다르면 따로 돌려준다.
+/// 중요 숙제가 남았는데 `minutes`분 안에 초기화되거나 입장이 마감되는 게임. 한 게임이라도 그 시각이 다르면 따로 돌려준다.
 /// 가까운 것부터 돌려주고, 0이면 알리지 않는다.
 pub fn resets(games: &[Game], minutes: i32, now: DateTime) -> Vec<Alert<'_>> {
     let limit = i64::from(minutes) * MINUTE;
     let mut due = Vec::new();
-    for game in loud(games).filter(|_| limit > 0) {
+    for game in loud(games, now).filter(|_| limit > 0) {
         let left = game
             .tasks
             .iter()
             .filter(|t| !t.is_optional && clock::is_active(game, t, now) && !clock::is_done(game, t, now));
         // 기간이 없는 시즌 숙제의 다음 초기화는 끝없이 멀어서 여기서 빠진다.
-        let near = |at: &DateTime| *at != DateTime::MAX && at.since(now) <= limit;
-        let mut resets: Vec<_> = left.map(|task| clock::next_reset(game, task, now)).filter(near).collect();
+        // 이미 입장이 마감된 숙제는 알려도 할 수 없다.
+        let near = |(at, _): &(DateTime, bool)| *at > now && *at != DateTime::MAX && at.since(now) <= limit;
+        let when = |task| {
+            let at = clock::effective_deadline(game, task, now);
+            (at, at != clock::next_reset(game, task, now))
+        };
+        let mut resets: Vec<_> = left.map(when).filter(near).collect();
         resets.sort();
-        due.extend(resets.chunk_by(|a, b| a == b).map(|same| {
-            let (at, count) = (same[0], same.len());
-            let line = trf!(
-                "{}: {count}개 남음 ({} 뒤 초기화)",
-                "{}: {count} left (resets in {})",
-                game.name,
-                format_left(at.since(now))
-            );
+        due.extend(resets.chunk_by(|a, b| a.0 == b.0).map(|same| {
+            let (at, count, span) = (same[0].0, same.len(), format_left(same[0].0.since(now)));
+            let line = if same.iter().any(|(_, closes)| *closes) {
+                trf!("{}: {count}개 남음 ({span} 뒤 마감)", "{}: {count} left (closes in {span})", game.name)
+            } else {
+                trf!("{}: {count}개 남음 ({span} 뒤 초기화)", "{}: {count} left (resets in {span})", game.name)
+            };
             Alert { game, at, line }
         }));
     }
@@ -93,7 +97,7 @@ pub fn staminas(games: &[Game], what: Filling, minutes: i32, since: DateTime, no
         }
         Some(Alert { game, at, line })
     };
-    loud(games).filter_map(filling).collect()
+    loud(games, now).filter_map(filling).collect()
 }
 
 /// 리딤코드 알림의 한 줄. 여러 개면 첫 코드와 나머지 개수를 적는다.
@@ -116,7 +120,7 @@ pub fn codes<'a>(
         let new = |code: &&RedeemCode| !is_used(game, &code.code) && is_new(game, code);
         (game, templates.codes(game, now).filter(new).collect::<Vec<_>>())
     };
-    loud(games).map(mine).filter(|(_, codes)| !codes.is_empty()).collect()
+    loud(games, now).map(mine).filter(|(_, codes)| !codes.is_empty()).collect()
 }
 
 #[cfg(test)]

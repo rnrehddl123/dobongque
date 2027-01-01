@@ -61,6 +61,8 @@ struct GameState<'a> {
     next_daily_reset: Korean,
     /// 잠시 쉬는 게임. 오늘의 집계와 알림에서 빠진다.
     paused: bool,
+    /// 쉬는 게임이 저절로 돌아오는 날. 쉬지 않거나 정하지 않았으면 null
+    paused_until: Option<DateTime>,
     /// 목록에는 두고 알리지 않는 게임
     muted: bool,
     /// 이 게임을 가져간 뒤 템플릿에 더해진 숙제의 이름
@@ -121,6 +123,15 @@ struct TaskState<'a> {
     /// 이 숙제만 따로 둔 초기화 시각(HH:mm). 게임 설정을 따르면 null
     reset_time_override: Option<&'a str>,
     biweekly_anchor: Option<DateTime>,
+    /// 이 숙제만 따로 둔 주간 초기화 요일과 월간 초기화 날짜. 게임 설정이나 매월 1일을 따르면 null
+    reset_weekday: Option<Weekday>,
+    reset_day: Option<i32>,
+    /// 초기화보다 몇 분 먼저 입장이 막히는지. 그대로 초기화까지 할 수 있으면 null
+    cutoff_minutes: Option<i32>,
+    /// 입장이 막히는 시각. 지난 뒤에도 초기화될 때까지 그대로다. `cutoffMinutes`가 없으면 null
+    deadline: Option<Korean>,
+    /// 못 끝낸 채 입장이 막혀 초기화를 기다리는지
+    past_cutoff: bool,
     /// 시작 전이거나 끝난 시즌 숙제는 false이고 집계에서 빠진다.
     active: bool,
     due_today: bool,
@@ -138,6 +149,9 @@ struct TaskState<'a> {
     video: Option<&'a str>,
     /// 직접 남긴 노트. 여러 줄일 수 있다.
     note: Option<&'a str>,
+    /// 지금 횟수를 적은 요청의 `requestId`. 그 뒤에 다른 기기나 버튼이 횟수를 바꿨으면 없다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_request_id: Option<&'a str>,
 }
 
 pub fn state(db: &Database, templates: &Templates, account: &Account, outcome: Option<&Outcome>) -> String {
@@ -145,7 +159,7 @@ pub fn state(db: &Database, templates: &Templates, account: &Account, outcome: O
     let state = |g| GameState {
         new_tasks: templates.fresh(&db.games, g).iter().map(|t| t.name.as_str()).collect(),
         codes: templates.codes(g, now).map(|code| code_state(g, code)).collect(),
-        ..game_state(g, now)
+        ..game_state(db, g, now)
     };
     let games = db.games.iter().map(state).collect();
     to_wire(&State {
@@ -159,8 +173,10 @@ pub fn state(db: &Database, templates: &Templates, account: &Account, outcome: O
     })
 }
 
-fn game_state(g: &Game, now: DateTime) -> GameState<'_> {
-    let tasks: Vec<_> = g.tasks.iter().map(|t| task_state(g, t, now)).collect();
+fn game_state<'a>(db: &'a Database, g: &'a Game, now: DateTime) -> GameState<'a> {
+    let request = |t: &Task| db.task_count_ops.get(&t.id).map(String::as_str);
+    let task = |t| TaskState { last_request_id: request(t), ..task_state(g, t, now) };
+    let tasks: Vec<_> = g.tasks.iter().map(task).collect();
     let main = || tasks.iter().filter(|t| !t.optional && t.active);
     let daily = g.tasks.iter().filter(|t| t.kind == TaskKind::Daily).map(|t| clock::next_reset(g, t, now)).min();
     GameState {
@@ -174,7 +190,8 @@ fn game_state(g: &Game, now: DateTime) -> GameState<'_> {
         done: main().filter(|t| t.done).count(),
         total: main().count(),
         next_daily_reset: Korean(daily.unwrap_or_else(|| clock::next_reset_of(g, TaskKind::Daily, now))),
-        paused: g.paused,
+        paused: g.is_paused(now),
+        paused_until: g.resume_at(now),
         muted: g.muted,
         new_tasks: vec![],
         codes: vec![],
@@ -206,6 +223,8 @@ fn stamina_state(s: &Stamina, now: DateTime) -> StaminaState {
 fn task_state<'a>(g: &Game, t: &'a Task, now: DateTime) -> TaskState<'a> {
     let count = clock::current_count(g, t, now);
     let next = clock::next_reset(g, t, now);
+    // 시즌 숙제는 끝나는 시각이 곧 마감이라 입장 마감을 쓰지 않는다.
+    let closes = t.cutoff_minutes.is_some() && t.kind != TaskKind::Season && next != DateTime::MAX;
     TaskState {
         id: &t.id,
         name: &t.name,
@@ -219,6 +238,11 @@ fn task_state<'a>(g: &Game, t: &'a Task, now: DateTime) -> TaskState<'a> {
         own_reset: clock::has_own_reset(g, t, now),
         reset_time_override: t.reset_time_override.as_deref(),
         biweekly_anchor: t.biweekly_anchor,
+        reset_weekday: t.reset_weekday,
+        reset_day: t.reset_day,
+        cutoff_minutes: t.cutoff_minutes,
+        deadline: closes.then(|| Korean(clock::effective_deadline(g, t, now))),
+        past_cutoff: clock::is_past_cutoff(g, t, now),
         active: clock::is_active(g, t, now),
         due_today: clock::is_due_today(g, t, now),
         days_left: clock::season_days_left(g, t, now),
@@ -231,5 +255,6 @@ fn task_state<'a>(g: &Game, t: &'a Task, now: DateTime) -> TaskState<'a> {
         url: t.source_url.as_deref(),
         video: t.video.as_deref(),
         note: t.note.as_deref(),
+        last_request_id: None,
     }
 }

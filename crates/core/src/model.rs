@@ -104,6 +104,16 @@ pub struct Task {
     /// 격주 초기화가 실제로 일어난 날짜. 시각 부분은 무시한다.
     #[serde(alias = "biweeklyAnchor")]
     pub biweekly_anchor: Option<DateTime>,
+    /// 게임과 다른 요일에 갱신되는 주간 숙제의 요일. 주간이 아니면 쓰지 않는다.
+    // 아래 둘도 정하지 않은 파일은 이전 버전과 같은 모양으로 저장한다.
+    #[serde(alias = "resetWeekday", skip_serializing_if = "Option::is_none")]
+    pub reset_weekday: Option<Weekday>,
+    /// 1일이 아닌 날에 갱신되는 월간 숙제의 날짜 (1~31). 그 날짜가 없는 달은 말일이다. 월간이 아니면 쓰지 않는다.
+    #[serde(alias = "resetDay", skip_serializing_if = "Option::is_none")]
+    pub reset_day: Option<i32>,
+    /// 초기화보다 먼저 입장이 막히는 숙제가 초기화 몇 분 전에 마감하는지 (`CUTOFF`). 시즌이면 쓰지 않는다.
+    #[serde(alias = "cutoffMinutes", skip_serializing_if = "Option::is_none")]
+    pub cutoff_minutes: Option<i32>,
 
     /// 시즌 숙제(이벤트)의 시작일과 종료일. 시각 부분은 무시하고 초기화 시각에 시작하고 끝난다.
     // 기간을 쓰지 않는 파일은 이전 버전과 같은 모양으로 저장한다.
@@ -124,9 +134,15 @@ pub struct Task {
     /// 공략 영상 등의 주소 (http 또는 https). 노트와 따로 두고 따로 연다.
     #[serde(alias = "video", skip_serializing_if = "Option::is_none")]
     pub video: Option<String>,
+    /// 영상 링크를 직접 적거나 고치거나 지웠다. 그 뒤로는 템플릿의 링크를 따라가지 않는다. 그럴 때만 저장한다.
+    #[serde(alias = "videoEdited", skip_serializing_if = "std::ops::Not::not")]
+    pub video_edited: bool,
     /// 직접 남긴 노트. 여러 줄일 수 있고, 안에 적은 웹 주소는 누를 수 있게 보인다 (`note::links`).
     #[serde(alias = "note", skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// 노트를 직접 적거나 고치거나 지웠다. `video_edited`와 같다.
+    #[serde(alias = "noteEdited", skip_serializing_if = "std::ops::Not::not")]
+    pub note_edited: bool,
 
     /// 마지막으로 체크한 시각. 이 시각이 직전 초기화 시각보다 이전이면 미완료로 취급한다.
     #[serde(alias = "doneAt")]
@@ -143,6 +159,9 @@ pub struct Task {
 fn at_least_one<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i32, D::Error> {
     Ok(i32::deserialize(deserializer)?.max(1))
 }
+
+/// `Task::cutoff_minutes`로 정할 수 있는 분.
+pub const CUTOFF: std::ops::RangeInclusive<i32> = 1..=720;
 
 /// 위젯이 비쳐 보이는 정도(%). 글자를 읽을 수 있고 잃어버리지 않을 만큼만 옅어진다.
 pub const OPACITY: std::ops::RangeInclusive<u8> = 60..=100;
@@ -176,13 +195,18 @@ impl Default for Task {
             is_optional: false,
             reset_time_override: None,
             biweekly_anchor: None,
+            reset_weekday: None,
+            reset_day: None,
+            cutoff_minutes: None,
             start_date: None,
             end_date: None,
             end_time_override: None,
             source_key: None,
             source_url: None,
             video: None,
+            video_edited: false,
             note: None,
+            note_edited: false,
             done_at: None,
             target: 1,
             count: 0,
@@ -207,7 +231,7 @@ pub struct Game {
     #[serde(alias = "weeklyResetDay")]
     pub weekly_reset_day: Weekday,
 
-    /// 매월 1일의 초기화 시각. 지정하지 않으면 일일 초기화 시각을 쓴다.
+    /// 월간 초기화 시각. 숙제가 날짜를 따로 정하지 않으면 매월 1일이다. 지정하지 않으면 일일 초기화 시각을 쓴다.
     #[serde(alias = "monthlyResetTime")]
     pub monthly_reset_time: Option<String>,
 
@@ -219,6 +243,9 @@ pub struct Game {
     /// 잠시 쉬는 게임. 숙제와 기록은 그대로 두고 화면과 집계, 알림에서만 뺀다. 쉴 때만 저장한다.
     #[serde(alias = "paused", skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
+    /// 쉬던 게임을 저절로 꺼내는 날. 그날 0시부터 쉬지 않는 것으로 본다 (`Game::is_paused`). 없으면 직접 꺼낼 때까지 쉰다.
+    #[serde(alias = "pausedUntil", skip_serializing_if = "Option::is_none")]
+    pub paused_until: Option<DateTime>,
     /// 목록에는 두고 알리지 않는 게임. 껐을 때만 저장한다.
     #[serde(alias = "muted", skip_serializing_if = "std::ops::Not::not")]
     pub muted: bool,
@@ -250,6 +277,7 @@ impl Default for Game {
             biweekly_anchor: None,
             collapsed: false,
             paused: false,
+            paused_until: None,
             muted: false,
             template_seen: None,
             used_codes: Vec::new(),
@@ -261,7 +289,22 @@ impl Default for Game {
 }
 
 impl Game {
+    /// 지금 쉬는 게임인지. 꺼낼 날이 되면 저장된 `paused`를 고치지 않아도 false다.
+    pub fn is_paused(&self, now: DateTime) -> bool {
+        self.paused && self.paused_until.is_none_or(|until| now < until.date())
+    }
+
+    /// 쉬던 게임이 저절로 돌아오는 때. 쉬지 않거나 날을 정하지 않았으면 None.
+    pub fn resume_at(&self, now: DateTime) -> Option<DateTime> {
+        self.paused_until.map(DateTime::date).filter(|_| self.is_paused(now))
+    }
+
     /// 알림을 보내고 급하다고 표시해도 되는 게임인지.
+    pub fn alerts_at(&self, now: DateTime) -> bool {
+        !self.is_paused(now) && !self.muted
+    }
+
+    /// 꺼낼 날을 보지 않는다. 지금 시각을 알면 `alerts_at`을 쓴다.
     pub fn alerts(&self) -> bool {
         !self.paused && !self.muted
     }
@@ -386,6 +429,7 @@ pub(crate) const GAME_FIELDS: &[&str] = &[
     "BiweeklyAnchor",
     "Collapsed",
     "Paused",
+    "PausedUntil",
     "Muted",
     "TemplateSeen",
     "UsedCodes",
@@ -400,13 +444,18 @@ pub(crate) const TASK_FIELDS: &[&str] = &[
     "IsOptional",
     "ResetTimeOverride",
     "BiweeklyAnchor",
+    "ResetWeekday",
+    "ResetDay",
+    "CutoffMinutes",
     "StartDate",
     "EndDate",
     "EndTimeOverride",
     "SourceKey",
     "SourceUrl",
     "Video",
+    "VideoEdited",
     "Note",
+    "NoteEdited",
     "DoneAt",
     "Target",
     "Count",
@@ -427,13 +476,18 @@ mod tests {
     fn 이름표가_실제_항목과_같다() {
         let day = Some(DateTime::day(2026, 12, 21));
         let task = Task {
+            reset_weekday: Some(Weekday::Friday),
+            reset_day: Some(15),
+            cutoff_minutes: Some(20),
             start_date: day,
             end_date: day,
             end_time_override: Some("12:00".into()),
             source_key: Some("k".into()),
             source_url: Some("u".into()),
             video: Some("v".into()),
+            video_edited: true,
             note: Some("n".into()),
+            note_edited: true,
             ..Task::default()
         };
         let base = Some(SyncCheckpoint { server_id: "s".into(), games: vec![] });
@@ -451,10 +505,17 @@ mod tests {
             ..AppData::default()
         };
         assert_eq!(names(&to_file_text(&task)), TASK_FIELDS);
+        assert_eq!(serde_json::from_str::<Task>(&to_wire(&task)).unwrap(), task);
+        // 쓰지 않는 항목은 적지 않아 이전 버전과 같은 모양이다.
+        let plain = to_file_text(&Game { tasks: vec![Task::default()], ..Game::default() });
+        for name in ["ResetWeekday", "ResetDay", "CutoffMinutes", "NoteEdited", "VideoEdited", "Paused"] {
+            assert!(!plain.contains(&format!("\"{name}")), "{name}");
+        }
         let stamina = Stamina { count: 1, max: 2, seconds: 3, at: DateTime::MIN };
         assert_eq!(names(&to_file_text(&stamina)), crate::stamina::FIELDS);
         let game = Game {
             paused: true,
+            paused_until: day,
             muted: true,
             template_seen: day,
             used_codes: vec!["A".into()],
@@ -480,6 +541,22 @@ mod tests {
         assert_eq!(serde_json::from_str::<Game>(&to_file_text(&game)).unwrap(), game);
         assert_eq!(serde_json::from_str::<Game>(&to_wire(&game)).unwrap(), game);
         assert!(to_wire(&game).contains(r#""weeklyResetDay":"Friday""#));
+    }
+
+    #[test]
+    fn 정한_날_0시에_저절로_깨어난다() {
+        let back = DateTime::day(2027, 1, 7);
+        // 날짜만 쓴다. 시각이 붙어 있어도 그날 0시다.
+        let game = Game { paused: true, paused_until: Some(back.plus(9 * crate::time::HOUR)), ..Game::default() };
+        let state = |game: &Game, now| (game.is_paused(now), game.alerts_at(now), game.resume_at(now));
+        assert_eq!(state(&game, back.plus(-1)), (true, false, Some(back)));
+        assert_eq!(state(&game, back), (false, true, None));
+        let quiet = Game { muted: true, ..game.clone() };
+        assert_eq!(state(&quiet, back), (false, false, None));
+        let forever = Game { paused_until: None, ..game.clone() };
+        assert_eq!(state(&forever, DateTime::MAX), (true, false, None));
+        // 쉬지 않는 게임에 남은 날짜는 아무 일도 하지 않는다.
+        assert_eq!(state(&Game { paused: false, ..game }, back.plus(-1)), (false, true, None));
     }
 
     #[test]

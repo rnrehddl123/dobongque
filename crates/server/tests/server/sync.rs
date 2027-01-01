@@ -3,7 +3,7 @@
 use crate::support::*;
 use homework_core::client::{FailureKind, SyncClient, login};
 use homework_core::ops::{GameOptions, TaskOptions, WidgetSettings};
-use homework_core::sync::SyncResult;
+use homework_core::sync::{PriorSync, SyncResult};
 use homework_core::time::{HOUR, SECOND};
 use homework_core::{AppData, DateTime, Homework, SyncCheckpoint, Task, TaskKind, Theme};
 use serde_json::{Value, json};
@@ -205,6 +205,25 @@ fn 두_기기가_동시에_고친_것을_합친다() {
     edit(&mut early, |ops, now| ops.set_count(&a, 1, now.plus(-HOUR)).map(drop));
     home.device().sync(&late).unwrap();
     assert_eq!(task(&home.device().sync(&early).unwrap().data, &a).count, 3);
+}
+
+#[test]
+fn 답을_잃은_체크를_바로_되돌린다() {
+    let home = Home::new();
+    let (data, [g, a, b, _]) = sample();
+    let local = adopt(home.device().sync(&data).unwrap());
+    // 체크하고 숙제를 더해 보냈지만 답을 받기 전에 둘 다 되돌렸다.
+    let mut sent = local.clone();
+    let added = edit(&mut sent, |ops, now| {
+        ops.set_done(&a, true, now)?;
+        Ok(ops.add_task(&g, TaskOptions::new("잘못 더한 것", TaskKind::Daily))?.id.clone())
+    });
+    home.device().sync_with(&sent, Some("one".into()), None).unwrap();
+    home.web.ok("POST", &format!("/api/tasks/{b}/count"), json!({ "count": 1 }));
+    let prior = PriorSync { request_id: "one".into(), games: sent.games.clone() };
+    let merged = home.device().sync_with(&local, Some("two".into()), Some(prior)).unwrap();
+    assert!(task(&merged.data, &a).count == 0 && !has(&merged.data, &added));
+    assert_eq!(task(&merged.data, &b).count, 1, "그 사이 다른 기기에서 한 것은 남는다");
 }
 
 #[test]

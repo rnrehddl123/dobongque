@@ -15,6 +15,7 @@ use homework_core::address::{self, Address};
 use homework_core::clock;
 use homework_core::codes::{RedeemCode, how_to_enter, is_used, redeem_url, sources};
 use homework_core::input::{MAX_TARGET, split_target};
+use homework_core::model::CUTOFF;
 use homework_core::note::{self, MAX_NOTE};
 use homework_core::ops::{check_event, check_events};
 use homework_core::presets::{self, GamePreset};
@@ -36,6 +37,42 @@ fn reversed() -> &'static str {
         "종료일이 시작일과 같으면 종료 시각을 시작 시각보다 늦게 입력하세요.",
         "If it starts and ends on the same day, the end time must be later than the start time."
     )
+}
+
+/// 창을 연 사이 같은 항목이 다른 기기에서도 바뀌었을 때의 안내.
+fn clashed() -> String {
+    tr!(
+        "다른 기기에서 바꾼 항목이 있어요. 그대로 덮어쓰려면 저장을 한 번 더 누르세요.",
+        "Some fields were updated on another device. Click Save again to overwrite them."
+    )
+    .into()
+}
+
+/// 창에서 바꾼 항목만 지금 값에 얹는다. 창을 연 뒤에 다른 곳에서도 바꿨고 값이 서로 다르면 true.
+///
+/// `opened`는 창을 열 때의 값, `plain`은 아무것도 고치지 않고 저장했을 때의 값이다. 시각을 고쳐 적거나 노트의 영상 주소를
+/// 제 칸으로 옮기는 것처럼 저장하면서 저절로 바뀌는 것은 사용자가 바꾼 것이 아니다.
+fn overlay<T: PartialEq>(opened: &T, plain: &T, mine: T, now: &mut T) -> bool {
+    let (touched, moved) = (mine != *plain, now != opened);
+    let clash = touched && moved && mine != *now;
+    if touched || !moved {
+        *now = mine;
+    }
+    clash
+}
+
+/// 여러 항목에 차례로 `overlay`를 부른다. 하나라도 겹쳤으면 true.
+macro_rules! overlay_all {
+    ($opened:expr, $plain:expr, $mine:expr, $now:expr, [$($field:ident),* $(,)?]) => {
+        [$(overlay(&$opened.$field, &$plain.$field, $mine.$field, &mut $now.$field)),*].contains(&true)
+    };
+}
+
+/// 창을 열 때의 값과 그때의 창. 저장할 때 사용자가 바꾼 것을 가려낸다.
+#[derive(Clone, Debug, PartialEq)]
+struct Opened<T, F> {
+    value: T,
+    form: Box<F>,
 }
 
 /// 조작한 뒤에 창이 할 일.
@@ -83,15 +120,21 @@ impl Field {
     pub fn limit(self) -> usize {
         match self {
             Self::Name => 60,
-            Self::Target => 3,
+            Self::Target | Self::Cutoff => 3,
+            Self::Day => 2,
             Self::Count | Self::Max | Self::Goal => 4,
             Self::Pace => 7,
-            Self::Start | Self::End | Self::Anchor => 14,
-            Self::Time | Self::EndTime => 5,
+            Self::Start | Self::End | Self::Anchor | Self::Return => 14,
+            Self::Time | Self::EndTime | Self::Monthly => 5,
             Self::User => 32,
             Self::Note => MAX_NOTE,
             Self::Url | Self::Video | Self::Server | Self::Password => 2000,
         }
+    }
+
+    /// 숫자만 적는 칸인지.
+    pub fn is_number(self) -> bool {
+        matches!(self, Self::Target | Self::Day | Self::Cutoff | Self::Count | Self::Max | Self::Goal)
     }
 }
 
@@ -138,13 +181,18 @@ impl Form {
             (Self::Task(form), Field::Start) => &form.start,
             (Self::Task(form), Field::End) => &form.end,
             (Self::Task(form), Field::Anchor) => &form.anchor,
+            (Self::Task(form), Field::Day) => &form.day,
             (Self::Task(form), Field::Time) => &form.time,
             (Self::Task(form), Field::EndTime) => &form.end_time,
+            (Self::Task(form), Field::Cutoff) => &form.cutoff,
             (Self::Task(form), Field::Url) => &form.url,
             (Self::Task(form), Field::Video) => &form.video,
             (Self::Task(form), Field::Note) => &form.note,
             (Self::Game(form), Field::Name) => &form.name,
             (Self::Game(form), Field::Time) => &form.time,
+            (Self::Game(form), Field::Monthly) => &form.monthly,
+            (Self::Game(form), Field::Anchor) => &form.anchor,
+            (Self::Game(form), Field::Return) => &form.until,
             (Self::Server(form), Field::Server) => &form.url,
             (Self::Server(form), Field::User) => &form.user,
             (Self::Server(form), Field::Password) => &form.password,
@@ -160,7 +208,7 @@ impl Form {
     pub fn hint(&self, field: Field, state: &State) -> String {
         match self {
             Self::Task(form) => form.hint(field, state.game(&form.game)),
-            Self::Game(_) => GameForm::hint(field).into(),
+            Self::Game(form) => form.hint(field),
             Self::Server(_) => ServerForm::hint(field).into(),
             Self::Stamina(_) => StaminaForm::hint(field).into(),
             Self::Presets(_) | Self::Remove(_) | Self::Codes(_) => String::new(),
@@ -174,8 +222,10 @@ impl Form {
             (Self::Task(form), Field::Start) => form.start = text,
             (Self::Task(form), Field::End) => form.end = text,
             (Self::Task(form), Field::Anchor) => form.anchor = text,
+            (Self::Task(form), Field::Day) => form.day = text,
             (Self::Task(form), Field::Time) => form.time = text,
             (Self::Task(form), Field::EndTime) => form.end_time = text,
+            (Self::Task(form), Field::Cutoff) => form.cutoff = text,
             (Self::Task(form), Field::Url) => form.url = text,
             (Self::Task(form), Field::Video) => form.video = text,
             (Self::Task(form), Field::Note) => form.note = text,
@@ -187,6 +237,9 @@ impl Form {
             }
             (Self::Game(form), Field::Name) => form.name = text,
             (Self::Game(form), Field::Time) => form.time = text,
+            (Self::Game(form), Field::Monthly) => form.monthly = text,
+            (Self::Game(form), Field::Anchor) => form.anchor = text,
+            (Self::Game(form), Field::Return) => form.until = text,
             (Self::Server(form), Field::Server) => form.url = text,
             (Self::Server(form), Field::User) => form.user = text,
             (Self::Server(form), Field::Password) => form.password = text,
@@ -202,6 +255,7 @@ impl Form {
     pub fn nudge(&mut self, field: Field, by: i32, now: DateTime) -> bool {
         match self {
             Self::Task(form) => form.nudge(field, by, now),
+            Self::Game(form) => form.nudge(field, by, now),
             Self::Stamina(form) => form.nudge(field, by),
             _ => false,
         }
@@ -415,13 +469,22 @@ pub struct TaskForm {
     start: String,
     end: String,
     anchor: String,
+    /// 이 숙제만의 주간 초기화 요일. 없으면 게임 설정을 따른다.
+    weekday: Option<Weekday>,
+    /// 월간 초기화 날짜. 비워 두면 1일이다.
+    day: String,
     time: String,
     end_time: String,
+    /// 초기화 몇 분 전에 입장이 마감되는지. 비워 두면 마감이 없다.
+    cutoff: String,
     url: String,
     video: String,
     note: String,
     optional: bool,
     source_key: Option<String>,
+    opened: Option<Opened<Task, TaskForm>>,
+    /// 덮어쓸지 물었을 때의 (현재 설정, 저장할 설정). 둘 다 그대로일 때만 다음 저장에서 덮어쓴다.
+    warned: Option<(Task, Task)>,
     error: Option<String>,
 }
 
@@ -431,15 +494,26 @@ struct Schedule {
     start: Option<DateTime>,
     end: Option<DateTime>,
     anchor: Option<DateTime>,
+    weekday: Option<Weekday>,
+    day: Option<i32>,
     time: Option<String>,
     end_time: Option<String>,
+    cutoff: Option<i32>,
 }
 
 impl Schedule {
     fn put(&self, task: &mut Task) {
         task.reset_time_override = self.time.clone();
+        // 시즌에는 쓰지 않으므로 지운다.
+        task.cutoff_minutes = self.cutoff;
         if task.kind == TaskKind::Biweekly {
             task.biweekly_anchor = self.anchor;
+        }
+        if task.kind == TaskKind::Weekly {
+            task.reset_weekday = self.weekday;
+        }
+        if task.kind == TaskKind::Monthly {
+            task.reset_day = self.day;
         }
         if task.kind == TaskKind::Season {
             (task.start_date, task.end_date) = (self.start, self.end);
@@ -461,13 +535,18 @@ impl TaskForm {
             start: String::new(),
             end: String::new(),
             anchor: String::new(),
+            weekday: None,
+            day: String::new(),
             time: String::new(),
             end_time: String::new(),
+            cutoff: String::new(),
             url: String::new(),
             video: String::new(),
             note: String::new(),
             optional: false,
             source_key: None,
+            opened: None,
+            warned: None,
             error: None,
         }
     }
@@ -493,7 +572,7 @@ impl TaskForm {
             Some(video) => (Some(video.as_str()), written.to_owned()),
             None => note::split_video(written),
         };
-        Some(Self {
+        let form = Self {
             id: Some(task.id.clone()),
             name: task.name.clone(),
             target: task.target,
@@ -501,15 +580,20 @@ impl TaskForm {
             start: day(task.start_date),
             end: day(task.end_date),
             anchor: day(task.biweekly_anchor),
+            weekday: task.reset_weekday,
+            day: task.reset_day.map(|day| day.to_string()).unwrap_or_default(),
             time: task.reset_time_override.clone().unwrap_or_default(),
             end_time: task.end_time_override.clone().unwrap_or_default(),
+            cutoff: task.cutoff_minutes.map(|minutes| minutes.to_string()).unwrap_or_default(),
             url: task.source_url.clone().unwrap_or_default(),
             video: video.unwrap_or_default().to_owned(),
             note,
             optional: task.is_optional,
             source_key: task.source_key.clone(),
             ..Self::blank(info.game.id.clone(), task.kind)
-        })
+        };
+        let opened = Some(Opened { value: task.clone(), form: Box::new(form.clone()) });
+        Some(Self { opened, ..form })
     }
 
     #[cfg(test)]
@@ -536,6 +620,16 @@ impl TaskForm {
         let (slot, near, after) = match field {
             Field::Target => {
                 self.set_target(self.target + by);
+                return true;
+            }
+            Field::Day => {
+                let day = self.day.trim().parse().unwrap_or(1);
+                self.day = (day + by).clamp(1, 31).to_string();
+                return true;
+            }
+            Field::Cutoff => {
+                let minutes = self.cutoff.trim().parse().unwrap_or(0);
+                self.cutoff = (minutes + by).clamp(*CUTOFF.start(), *CUTOFF.end()).to_string();
                 return true;
             }
             Field::Start => (&mut self.start, today, None),
@@ -588,6 +682,14 @@ impl TaskForm {
                     "Enter the reference date like 12/25 or 2026-12-25."
                 ),
             ))?);
+        } else if self.kind == TaskKind::Weekly {
+            read.weekday = self.weekday;
+        } else if self.kind == TaskKind::Monthly && given(&self.day) {
+            let day = self.day.trim().parse().ok().filter(|day| (1..=31).contains(day));
+            read.day = Some(day.ok_or((
+                Field::Day,
+                tr!("월간 초기화 날짜는 1~31로 입력하세요.", "Enter the monthly reset date from 1 to 31."),
+            ))?);
         }
         if given(&self.time) {
             let time = parse_time(self.time.trim());
@@ -605,6 +707,14 @@ impl TaskForm {
             );
             read.end_time = Some(format_time(time.ok_or((Field::EndTime, text))?));
         }
+        if self.kind != TaskKind::Season && given(&self.cutoff) {
+            let minutes = self.cutoff.trim().parse().ok().filter(|minutes| CUTOFF.contains(minutes));
+            let text = tr!(
+                "입장 마감은 초기화 1~720분 전으로 입력하세요.",
+                "Enter the entry cutoff as 1 to 720 minutes before the reset."
+            );
+            read.cutoff = Some(minutes.ok_or((Field::Cutoff, text))?);
+        }
         let mut sample = Task { kind: self.kind, ..Task::default() };
         read.put(&mut sample);
         if clock::is_forward(&sample, game) { Ok(read) } else { Err((Field::EndTime, reversed())) }
@@ -620,6 +730,8 @@ impl TaskForm {
             Field::Anchor => {
                 return game.and_then(|g| g.biweekly_anchor).map_or(tr!("예: 12/25", "e.g. 12/25").into(), write_day);
             }
+            Field::Day => "1",
+            Field::Cutoff => tr!("없음", "none"),
             Field::Time => game.map_or("05:00", |g| {
                 g.monthly_reset_time.as_deref().filter(|_| self.kind == TaskKind::Monthly).unwrap_or(&g.reset_time)
             }),
@@ -660,12 +772,28 @@ impl TaskForm {
         read.put(&mut sample);
         if self.kind != TaskKind::Season {
             let next = clock::next_reset(game, &sample, now);
-            return trf!(
-                "다음 초기화 {} · {} 뒤",
-                "Next reset {} · in {}",
-                moment(next),
-                format_remaining(next.since(now))
-            );
+            let close = clock::effective_deadline(game, &sample, now);
+            let (at, left) = (moment(next), format_remaining(next.since(now)));
+            let text = if close > now && close < next {
+                let (until, left) = (moment(close), format_remaining(close.since(now)));
+                trf!(
+                    "{until} 입장 마감 · {left} 뒤\n다음 초기화 {at}",
+                    "Entry closes {until} · in {left}\nNext reset {at}"
+                )
+            } else if close < next {
+                trf!(
+                    "지금은 입장 마감 · 다음 초기화 {at} · {left} 뒤",
+                    "Entry is closed now · next reset {at} · in {left}"
+                )
+            } else {
+                trf!("다음 초기화 {at} · {left} 뒤", "Next reset {at} · in {left}")
+            };
+            if sample.reset_day.is_none_or(|day| day <= 28) {
+                return text;
+            }
+            let short =
+                tr!("그 날짜가 없는 달은 말일에 초기화돼요.", "Months without that date reset on their last day.");
+            return format!("{text}\n{short}");
         }
         match (clock::season_start(game, &sample), clock::season_end(game, &sample)) {
             (None, None) => tr!(
@@ -700,6 +828,7 @@ impl TaskForm {
         match action {
             FormAction::Game(id) => self.game = id.clone(),
             FormAction::Kind(kind) => self.kind = *kind,
+            FormAction::TaskWeekday(day) => self.weekday = *day,
             FormAction::StepTarget(by) => self.set_target(self.target + by),
             FormAction::EndAfterWeeks(weeks) => {
                 let today = state.now.date();
@@ -741,47 +870,118 @@ impl TaskForm {
         Outcome::Stay
     }
 
-    fn submit(&mut self, state: &mut State) -> Outcome {
+    /// 창에 적은 것을 `task`에 옮긴다. 체크 상태와 가져온 키, 고른 주기에서 보이지 않는 항목은 건드리지 않는다.
+    fn read(&self, game: Option<&Game>, now: DateTime, mut task: Task) -> Result<Task, (Field, &'static str)> {
         // 횟수를 직접 골랐으면 이름은 적은 그대로 쓴다.
         let name = if self.chosen { self.name.trim() } else { split_target(&self.name).0 };
         if name.is_empty() {
-            return self.fail(Field::Name, tr!("이름을 입력하세요.", "Enter a name."));
+            return Err((Field::Name, tr!("이름을 입력하세요.", "Enter a name.")));
         }
-        let name = name.to_owned();
-        let read = match self.schedule(state.game(&self.game), state.now) {
-            Ok(read) => read,
-            Err((field, text)) => return self.fail(field, text),
-        };
-        let url = self.url.trim().to_owned();
-        if self.kind == TaskKind::Season && !url.is_empty() && Address::parse(&url).is_none() {
-            return self.fail(
+        let schedule = self.schedule(game, now)?;
+        let given = |text: &str| Some(text.trim().to_owned()).filter(|text| !text.is_empty());
+        let url = given(&self.url).filter(|_| self.kind == TaskKind::Season);
+        if url.as_deref().is_some_and(|url| Address::parse(url).is_none()) {
+            return Err((
                 Field::Url,
                 tr!(
                     "공지 주소는 http:// 또는 https://로 시작하는 주소로 입력하세요.",
                     "The notice link must start with http:// or https://."
                 ),
-            );
+            ));
         }
-        let video = Some(self.video.trim().to_owned()).filter(|video| !video.is_empty());
+        let video = given(&self.video);
         if video.as_deref().is_some_and(|video| Address::parse(video).is_none()) {
-            return self.fail(
+            return Err((
                 Field::Video,
                 tr!(
                     "영상 링크는 http:// 또는 https://로 시작하는 주소로 입력하세요.",
                     "The video link must start with http:// or https://."
                 ),
-            );
+            ));
         }
+        (task.name, task.kind, task.target, task.is_optional) = (name.into(), self.kind, self.target, self.optional);
+        (task.video, task.note) = (video, note::clean(&self.note));
+        schedule.put(&mut task);
+        if self.kind == TaskKind::Season {
+            task.source_url = url;
+        }
+        Ok(task)
+    }
 
-        let (kind, target, is_optional, start) = (self.kind, self.target, self.optional, read.start);
-        let note = note::clean(&self.note);
-        // 체크 상태와 가져온 키, 고른 주기에서 보이지 않는 항목은 건드리지 않는다.
-        let old = self.id.as_ref().and_then(|id| state.task(id)).map(|info| info.task.clone());
-        let mut task = Task { name, kind, target, is_optional, video, note, ..old.unwrap_or_default() };
-        read.put(&mut task);
-        if kind == TaskKind::Season {
-            task.source_url = Some(url).filter(|url| !url.is_empty());
+    /// 창을 연 사이 바뀌었을 수 있는 `now`에 사용자가 바꾼 것만 얹는다. 같은 항목이 다른 곳에서도 바뀌었으면 true.
+    fn merge(&self, game: Option<&Game>, time: DateTime, mine: Task, now: &mut Task) -> bool {
+        let Some(Opened { value: opened, form }) = &self.opened else {
+            *now = mine;
+            return false;
+        };
+        let plain = form.read(game, time, opened.clone()).unwrap_or_else(|_| opened.clone());
+        // 노트의 영상 주소를 제 칸으로 옮기는 것은 둘이 함께 그대로일 때만 한다.
+        let words = (now.note.clone(), now.video.clone());
+        let moved = (&words.0, &words.1) != (&opened.note, &opened.video);
+        let untouched = (&mine.note, &mine.video) == (&plain.note, &plain.video);
+        let clash = overlay_all!(
+            opened,
+            plain,
+            mine,
+            now,
+            [
+                name,
+                kind,
+                target,
+                is_optional,
+                note,
+                video,
+                reset_time_override,
+                end_time_override,
+                cutoff_minutes,
+                biweekly_anchor,
+                reset_weekday,
+                reset_day,
+                start_date,
+                end_date,
+                source_url,
+            ]
+        );
+        if moved && untouched {
+            (now.note, now.video) = words;
         }
+        clash
+    }
+
+    fn submit(&mut self, state: &mut State) -> Outcome {
+        let game = state.game(&self.game);
+        let old = self.opened.as_ref().map(|opened| opened.value.clone()).unwrap_or_default();
+        let mut mine = match self.read(game, state.now, old) {
+            Ok(task) => task,
+            Err((field, text)) => return self.fail(field, text),
+        };
+        let start = mine.start_date.filter(|_| mine.kind == TaskKind::Season);
+        let task = match &self.id {
+            None => {
+                // 직접 적은 것은 템플릿이 바뀌어도 그대로 둔다.
+                (mine.note_edited, mine.video_edited) = (mine.note.is_some(), mine.video.is_some());
+                mine
+            }
+            Some(id) => {
+                let Some(now) = state.task(id).map(|info| info.task.clone()) else {
+                    state.say(gone(), false);
+                    return Outcome::Close;
+                };
+                let mut task = now.clone();
+                let clash = self.merge(game, state.now, mine, &mut task);
+                if task.kind == TaskKind::Season {
+                    task.cutoff_minutes = None;
+                }
+                // 횟수는 이 창에서 바꾸지 않으므로 체크한 것은 다른 편집으로 보지 않는다.
+                let now = Task { count: 0, counted_at: None, done_at: None, ..now };
+                let proposed = Task { count: 0, counted_at: None, done_at: None, ..task.clone() };
+                if clash && self.warned.as_ref() != Some(&(now.clone(), proposed.clone())) {
+                    (self.warned, self.error) = (Some((now, proposed)), Some(clashed()));
+                    return Outcome::Stay;
+                }
+                task
+            }
+        };
         // 보이지 않는 항목까지 합친, 실제로 저장될 값을 한 번 더 본다.
         if state.game(&self.game).is_some_and(|game| clock::is_reversed(game, &task)) {
             return self.fail(Field::EndTime, reversed());
@@ -822,9 +1022,9 @@ impl TaskForm {
         sheet.label(if self.event { tr!("이벤트 이름", "Event name") } else { tr!("숙제 이름", "Task name") });
         sheet.field(Field::Name, &self.name, &self.hint(Field::Name, game));
 
-        // 시즌은 적을 것이 많아서 낮은 화면에도 들어가게 간격과 노트 칸을 줄인다.
+        // 스크롤하지 않는 창이라 낮은 화면에도 들어가게 간격을 좁힌다. 시즌은 적을 것이 더 많아 노트 칸도 줄인다.
         let season = self.kind == TaskKind::Season;
-        let gap = if season { 10.0 } else { 14.0 };
+        let gap = 10.0;
         if !self.event {
             sheet.gap(gap);
             sheet.label(tr!("주기", "Repeats"));
@@ -842,6 +1042,10 @@ impl TaskForm {
             sheet.gap(7.0);
             sheet.note(&preview, 11.5, theme::sub());
         }
+        if !season {
+            sheet.gap(8.0);
+            self.draw_cutoff(game, sheet);
+        }
 
         if season {
             sheet.gap(gap);
@@ -852,7 +1056,7 @@ impl TaskForm {
         let hint = self.hint(Field::Video, game);
         sheet.address(tr!("영상 링크", "Video link"), (Field::Video, &self.video, &hint), FormAction::OpenVideo);
         sheet.gap(gap);
-        self.draw_note(game, if season { 53.0 } else { 70.0 }, sheet);
+        self.draw_note(game, if season { 53.0 } else { 61.0 }, sheet);
         sheet.gap(10.0);
         sheet.check(
             self.optional,
@@ -871,6 +1075,18 @@ impl TaskForm {
         let delete = self.id.is_some().then_some((tr!("삭제", "Delete"), Style::Danger, FormAction::Delete));
         sheet.buttons(delete, tr!("취소", "Cancel"), (tr!("저장", "Save"), Style::Accent));
         STILL
+    }
+
+    /// 초기화보다 먼저 입장이 막히는 숙제의 마감. 문장 가운데의 칸에 분을 적는다.
+    fn draw_cutoff(&self, game: Option<&Game>, sheet: &mut Sheet) {
+        let (row, gap, font) = (sheet.row(32.0), sheet.ui.px(8.0), Font::new(13.0));
+        let before = tr!("입장 마감 (선택) · 초기화", "Entry closes (optional)");
+        let x = row.x + sheet.ui.text(row, Align::Left, before, font, theme::sub()) + gap;
+        let area = Area { x, w: sheet.ui.px(54.0), ..row };
+        sheet.ui.field(area, &self.cutoff, &self.hint(Field::Cutoff, game), typed(Field::Cutoff));
+        let x = area.right() + gap;
+        let rest = Area { x, w: row.right() - x, ..row };
+        sheet.ui.text(rest, Align::Left, tr!("분 전", "min before the reset"), font, theme::sub());
     }
 
     /// 노트. 웹 주소가 들어 있으면 칸 위의 버튼으로 바로 연다.
@@ -893,7 +1109,7 @@ impl TaskForm {
     fn draw_games(&self, state: &State, sheet: &mut Sheet) {
         let (side, step) = (sheet.ui.px(30.0), sheet.ui.px(42.0));
         let columns = ((sheet.w + sheet.ui.px(8.0)) / step).max(1);
-        let games: Vec<_> = state.data.games.iter().filter(|game| !game.paused).collect();
+        let games: Vec<_> = state.data.games.iter().filter(|game| !game.is_paused(state.now)).collect();
         for (i, game) in games.iter().enumerate() {
             let (column, line) = (i as i32 % columns, i as i32 / columns);
             let cell = Area::new(sheet.x + column * step, sheet.y + line * step, sheet.ui.px(34.0), sheet.ui.px(34.0));
@@ -933,11 +1149,39 @@ impl TaskForm {
         sheet.y += h.max(used);
     }
 
-    /// 시즌은 시작과 종료의 날짜와 시각, 격주는 기준일을 받는다. 시작 시각과 초기화 시각은 같은 칸이다.
+    /// 주간 초기화 요일. 맨 앞은 게임 설정을 따르는 것이고 그 요일은 설명으로 보인다.
+    fn draw_weekdays(&self, game: Option<&Game>, sheet: &mut Sheet) {
+        sheet.label(tr!("초기화 요일", "Reset day"));
+        let row = sheet.row(32.0);
+        let (gap, first) = (sheet.ui.px(3.0), sheet.ui.px(38.0));
+        let usual = game.map_or(Weekday::Monday, |game| game.weekly_reset_day);
+        let tip = trf!(
+            "게임 설정의 요일({})을 따라요",
+            "Follow the day in the game settings ({})",
+            weekday_name(usual as usize)
+        );
+        let (label, follow) = (tr!("기본", "Auto"), form(FormAction::TaskWeekday(None)));
+        sheet.ui.choice(Area { w: first, ..row }, (label, 11.5), self.weekday.is_none(), follow, tip);
+        let (x, w) = (row.x + first + gap, row.w - first);
+        // 월요일부터 늘어놓는다.
+        for (at, i) in [1, 2, 3, 4, 5, 6, 0].into_iter().enumerate() {
+            let day = Weekday::ALL[i];
+            let (left, right) = (x + w * at as i32 / 7, x + w * (at as i32 + 1) / 7 - gap);
+            let area = Area { x: left, w: right - left, ..row };
+            let action = form(FormAction::TaskWeekday(Some(day)));
+            sheet.ui.choice(area, (weekday_name(i), 11.5), self.weekday == Some(day), action, "");
+        }
+    }
+
+    /// 시즌은 시작과 종료의 날짜와 시각, 격주는 기준일, 월간은 날짜를 받는다. 시작 시각과 초기화 시각은 같은 칸이다.
     fn draw_schedule(&self, game: Option<&Game>, sheet: &mut Sheet) {
         let season = self.kind == TaskKind::Season;
-        // 시즌은 한 줄에 네 칸이 들어가게 시각 칸과 사이를 좁힌다.
-        let (gap, time_w) = if season { (7.0, 58.0) } else { (10.0, 96.0) };
+        // 시즌은 한 줄에 네 칸이, 주간은 요일 일곱 개가 함께 들어가게 시각 칸과 사이를 좁힌다.
+        let (gap, time_w) = match self.kind {
+            TaskKind::Season => (7.0, 58.0),
+            TaskKind::Weekly => (8.0, 66.0),
+            _ => (10.0, 96.0),
+        };
         let (top, gap, time_w) = (sheet.y, sheet.ui.px(gap), sheet.ui.px(time_w));
         let rest = sheet.w - time_w - gap;
         let time = |label| (label, Field::Time, &self.time, time_w);
@@ -960,9 +1204,18 @@ impl TaskForm {
                     time(tr!("초기화 시각", "Reset time")),
                 ]
             }
+            TaskKind::Monthly => {
+                let label = tr!("초기화 날짜 (1~31일)", "Reset date (1–31)");
+                vec![(label, Field::Day, &self.day, rest), time(tr!("초기화 시각", "Reset time"))]
+            }
             _ => vec![time(tr!("초기화 시각", "Reset time"))],
         };
         let whole = (sheet.x, sheet.w);
+        if self.kind == TaskKind::Weekly {
+            sheet.w = rest;
+            self.draw_weekdays(game, sheet);
+            sheet.x += rest + gap;
+        }
         for (label, field, text, w) in columns {
             (sheet.y, sheet.w) = (top, w);
             sheet.label(label);
@@ -996,11 +1249,21 @@ pub struct GameForm {
     name: String,
     time: String,
     weekday: Weekday,
+    /// 월간 초기화 시각. 비워 두면 일일 초기화와 같다.
+    monthly: String,
+    /// 격주 초기화의 기준일
+    anchor: String,
+    paused: bool,
+    /// 쉬는 게임이 저절로 돌아오는 날. 비워 두면 꺼낼 때까지 쉰다.
+    until: String,
     /// 아이콘을 올리지 않으면 이 프리셋의 그림을 쓴다.
     preset_id: Option<Id>,
     icon: Option<String>,
     /// 이 PC에서 게임을 실행할 파일. 서버에는 보내지 않는다.
     launch: Option<String>,
+    opened: Option<Opened<Game, GameForm>>,
+    /// 덮어쓸지 물었을 때의 (현재 설정, 현재 실행 경로, 저장할 설정, 저장할 실행 경로).
+    warned: Option<(Game, Option<String>, Game, Option<String>)>,
     error: Option<String>,
 }
 
@@ -1011,21 +1274,39 @@ impl GameForm {
             name: String::new(),
             time: "05:00".into(),
             weekday: Weekday::Monday,
+            monthly: String::new(),
+            anchor: String::new(),
+            paused: false,
+            until: String::new(),
             preset_id: None,
             icon: None,
             launch: None,
+            opened: None,
+            warned: None,
             error: None,
         }
     }
 
     pub fn edit(state: &State, id: &str) -> Option<Self> {
         let game = state.game(id)?;
-        let (name, time, weekday) = (game.name.clone(), game.reset_time.clone(), game.weekly_reset_day);
-        let (preset_id, icon) = (game.preset_id.clone(), game.icon.clone());
-        let launch = state.launch_path(id).map(Into::into);
-        Some(Self { id: Some(id.into()), name, time, weekday, preset_id, icon, launch, error: None })
+        let day = |day: Option<DateTime>| day.map(write_day).unwrap_or_default();
+        let form = Self {
+            id: Some(id.into()),
+            name: game.name.clone(),
+            time: game.reset_time.clone(),
+            weekday: game.weekly_reset_day,
+            monthly: game.monthly_reset_time.clone().unwrap_or_default(),
+            anchor: day(game.biweekly_anchor),
+            paused: game.is_paused(state.now),
+            until: day(game.resume_at(state.now)),
+            preset_id: game.preset_id.clone(),
+            icon: game.icon.clone(),
+            launch: state.launch_path(id).map(Into::into),
+            ..Self::add()
+        };
+        let opened = Some(Opened { value: game.clone(), form: Box::new(form.clone()) });
+        Some(Self { opened, ..form })
     }
-
     /// 고른 그림. 읽지 못했으면 그 이유다.
     pub fn picked(&mut self, icon: Result<String, String>) {
         match icon {
@@ -1046,13 +1327,36 @@ impl GameForm {
         }
     }
 
-    fn hint(field: Field) -> &'static str {
-        if field == Field::Time { "05:00" } else { "" }
+    fn hint(&self, field: Field) -> String {
+        let text = match field {
+            Field::Time => "05:00",
+            // 비워 두면 일일 초기화 시각을 따른다.
+            Field::Monthly if !self.time.trim().is_empty() => self.time.trim(),
+            Field::Monthly => "05:00",
+            Field::Anchor => tr!("예: 12/25", "e.g. 12/25"),
+            Field::Return => tr!("복귀일 (예: 1/7)", "Returns (e.g. 1/7)"),
+            _ => "",
+        };
+        text.into()
+    }
+
+    fn nudge(&mut self, field: Field, by: i32, now: DateTime) -> bool {
+        let today = now.date();
+        let (slot, after) = match field {
+            Field::Anchor => (&mut self.anchor, None),
+            Field::Return => (&mut self.until, Some(today)),
+            _ => return false,
+        };
+        let day = read_day(slot, today, after).unwrap_or(today).plus_days(by.into());
+        // 복귀일은 오늘보다 앞일 수 없다.
+        *slot = write_day(after.map_or(day, |today| day.max(today.plus_days(1))));
+        true
     }
 
     fn act(&mut self, action: &FormAction, state: &mut State) -> Outcome {
         match action {
             FormAction::Weekday(day) => self.weekday = *day,
+            FormAction::TogglePause => self.paused = !self.paused,
             FormAction::PickIcon => return Outcome::PickIcon,
             FormAction::ClearIcon => self.icon = None,
             FormAction::PickLaunch => return Outcome::PickLaunch,
@@ -1063,60 +1367,159 @@ impl GameForm {
         Outcome::Stay
     }
 
-    fn submit(&mut self, state: &mut State) -> Outcome {
-        let name = self.name.trim().to_owned();
+    fn fail(&mut self, field: Field, text: impl Into<String>) -> Outcome {
+        self.error = Some(text.into());
+        Outcome::Focus(field)
+    }
+
+    /// 창에 적은 것을 `game`에 옮긴다. 숙제와 이 창에 없는 항목은 건드리지 않는다.
+    fn read(&self, now: DateTime, mut game: Game) -> Result<Game, (Field, &'static str)> {
+        let today = now.date();
+        let given = |text: &str| !text.trim().is_empty();
+        let name = self.name.trim();
         if name.is_empty() {
-            self.error = Some(tr!("게임 이름을 입력하세요.", "Enter a game name.").into());
-            return Outcome::Focus(Field::Name);
+            return Err((Field::Name, tr!("게임 이름을 입력하세요.", "Enter a game name.")));
         }
-        let Some(time) = parse_time(self.time.trim()) else {
-            self.error = Some(
-                tr!(
-                    "초기화 시각은 00:00 ~ 23:59 형식으로 입력하세요. (예: 05:00)",
-                    "Enter a reset time from 00:00 to 23:59. (e.g. 05:00)"
-                )
-                .into(),
+        let time = parse_time(self.time.trim()).ok_or((
+            Field::Time,
+            tr!(
+                "초기화 시각은 00:00 ~ 23:59 형식으로 입력하세요. (예: 05:00)",
+                "Enter a reset time from 00:00 to 23:59. (e.g. 05:00)"
+            ),
+        ))?;
+        game.monthly_reset_time = None;
+        if given(&self.monthly) {
+            let text = tr!(
+                "월간 초기화 시각은 00:00 ~ 23:59 형식으로 입력하세요. 비워 두면 일일 초기화와 같아요.",
+                "Enter a monthly reset time from 00:00 to 23:59. Leave it blank to use the daily reset time."
             );
-            return Outcome::Focus(Field::Time);
+            let time = parse_time(self.monthly.trim()).ok_or((Field::Monthly, text))?;
+            game.monthly_reset_time = Some(format_time(time));
+        }
+        game.biweekly_anchor = None;
+        if given(&self.anchor) {
+            let text = tr!(
+                "격주 기준일을 12/25 또는 2026-12-25처럼 입력하세요.",
+                "Enter the biweekly reference date like 12/25 or 2026-12-25."
+            );
+            game.biweekly_anchor = Some(read_day(&self.anchor, today, None).ok_or((Field::Anchor, text))?);
+        }
+        (game.paused, game.paused_until) = (self.paused, None);
+        if self.paused && given(&self.until) {
+            let day = read_day(&self.until, today, Some(today)).filter(|day| *day > today);
+            let text = tr!(
+                "복귀일은 내일부터 1/7 또는 2027-01-07처럼 입력하세요. 비워 두면 꺼낼 때까지 쉬어요.",
+                "Enter a return date after today like 1/7 or 2027-01-07. Leave it blank to pause until you resume it."
+            );
+            game.paused_until = Some(day.ok_or((Field::Return, text))?);
+        }
+        (game.name, game.reset_time, game.weekly_reset_day) = (name.into(), format_time(time), self.weekday);
+        game.icon.clone_from(&self.icon);
+        Ok(game)
+    }
+
+    /// 창을 연 사이 바뀌었을 수 있는 `now`에 사용자가 바꾼 것만 얹는다. 같은 항목이 다른 곳에서도 바뀌었으면 true.
+    fn merge(&self, time: DateTime, mine: Game, now: &mut Game) -> bool {
+        let Some(Opened { value: opened, form }) = &self.opened else { return false };
+        let plain = form.read(time, opened.clone()).unwrap_or_else(|_| opened.clone());
+        // 쉬는 것과 복귀일은 한 번의 조작이다.
+        let rest = |game: &Game| (game.paused, game.paused_until);
+        let mut resting = rest(now);
+        let clash = overlay(&rest(opened), &rest(&plain), rest(&mine), &mut resting);
+        (now.paused, now.paused_until) = resting;
+        clash
+            | overlay_all!(
+                opened,
+                plain,
+                mine,
+                now,
+                [name, reset_time, weekly_reset_day, monthly_reset_time, biweekly_anchor, icon]
+            )
+    }
+
+    fn submit(&mut self, state: &mut State) -> Outcome {
+        let old = self.opened.as_ref().map(|opened| opened.value.clone()).unwrap_or_default();
+        let mine = match self.read(state.now, old) {
+            Ok(game) => game,
+            Err((field, text)) => return self.fail(field, text),
         };
-        let (reset_time, weekly_reset_day, icon) = (format_time(time), self.weekday, self.icon.clone());
-        match &self.id {
-            Some(id) => {
-                let edit = |game: &mut Game| {
-                    (game.name, game.reset_time, game.weekly_reset_day) = (name, reset_time, weekly_reset_day);
-                    game.icon = icon;
-                };
-                let checked = state
-                    .game(id)
-                    .map(|game| check_events(game, &Game { reset_time: format_time(time), ..game.clone() }));
-                if let Some(Err(error)) = checked {
-                    self.error = Some(error.0);
-                    return Outcome::Focus(Field::Time);
-                }
-                if !state.update_game(id, edit) {
-                    state.say(gone(), false);
-                }
-                state.set_launch_path(id, self.launch.as_deref());
-            }
-            None => {
-                state.add_games(vec![Game { name, reset_time, weekly_reset_day, icon, ..Game::default() }]);
-                let id = state.selected.clone();
-                state.set_launch_path(&id, self.launch.as_deref());
-                // 바로 숙제를 추가할 수 있게
-                state.set_editing(true);
-            }
+        let Some(id) = self.id.clone() else {
+            state.add_games(vec![mine]);
+            let id = state.selected.clone();
+            state.set_launch_path(&id, self.launch.as_deref());
+            // 바로 숙제를 추가할 수 있게
+            state.set_editing(true);
+            return Outcome::Close;
+        };
+        let Some(now) = state.game(&id).cloned() else {
+            state.say(gone(), false);
+            return Outcome::Close;
+        };
+        let mut game = now.clone();
+        let current_launch = state.launch_path(&id).map(str::to_owned);
+        let launch_clash = self.opened.as_ref().is_some_and(|opened| {
+            opened.form.launch != self.launch && opened.form.launch != current_launch && current_launch != self.launch
+        });
+        let clash = self.merge(state.now, mine, &mut game) || launch_clash;
+        if let Err(error) = check_events(&now, &game) {
+            return self.fail(Field::Time, error.0);
+        }
+        // 숙제와 행동력 등은 이 창에서 바꾸지 않으므로 다른 편집으로 보지 않는다.
+        let seen = Game {
+            name: now.name.clone(),
+            reset_time: now.reset_time.clone(),
+            weekly_reset_day: now.weekly_reset_day,
+            monthly_reset_time: now.monthly_reset_time.clone(),
+            biweekly_anchor: now.biweekly_anchor,
+            paused: now.paused,
+            paused_until: now.paused_until,
+            icon: now.icon.clone(),
+            ..Game::default()
+        };
+        let proposed = Game {
+            name: game.name.clone(),
+            reset_time: game.reset_time.clone(),
+            weekly_reset_day: game.weekly_reset_day,
+            monthly_reset_time: game.monthly_reset_time.clone(),
+            biweekly_anchor: game.biweekly_anchor,
+            paused: game.paused,
+            paused_until: game.paused_until,
+            icon: game.icon.clone(),
+            ..Game::default()
+        };
+        let mark = (seen, current_launch, proposed, self.launch.clone());
+        if clash && self.warned.as_ref() != Some(&mark) {
+            (self.warned, self.error) = (Some(mark), Some(clashed()));
+            return Outcome::Stay;
+        }
+        // 쉬거나 꺼내면 보던 게임과 알림도 함께 바뀌므로 메뉴에서 한 것처럼 따로 한다.
+        let (until, was, rests) = (game.paused_until, now.is_paused(state.now), game.is_paused(state.now));
+        if was != rests {
+            (game.paused, game.paused_until) = (now.paused, now.paused_until);
+        }
+        if game != now {
+            state.update_game(&id, |old| *old = game);
+        }
+        if rests && !was {
+            state.pause_until(&id, until);
+        } else if was && !rests {
+            state.resume_game(&id);
+        }
+        // 창에서 바꾸지 않았으면 그 사이 명령줄에서 정한 것을 둔다.
+        if self.opened.as_ref().is_none_or(|opened| opened.form.launch != self.launch) {
+            state.set_launch_path(&id, self.launch.as_deref());
         }
         Outcome::Close
     }
 
     fn draw(&self, sheet: &mut Sheet) -> (Area, i32) {
         sheet.label(tr!("게임 이름", "Game name"));
-        sheet.field(Field::Name, &self.name, Self::hint(Field::Name));
+        sheet.field(Field::Name, &self.name, &self.hint(Field::Name));
         sheet.gap(14.0);
         self.draw_icon(sheet);
         sheet.gap(14.0);
         sheet.label(tr!("일일 초기화 시각 (24시간제, 예: 05:00)", "Daily reset time (24-hour, e.g. 05:00)"));
-        sheet.field(Field::Time, &self.time, Self::hint(Field::Time));
+        sheet.field(Field::Time, &self.time, &self.hint(Field::Time));
         sheet.gap(14.0);
         sheet.label(tr!("주간 초기화 요일", "Weekly reset day"));
         // 월요일부터 늘어놓는다.
@@ -1126,13 +1529,50 @@ impl GameForm {
         });
         sheet.choices(&days);
         sheet.gap(14.0);
+        self.draw_periods(sheet);
+        sheet.gap(14.0);
         self.draw_launch(sheet);
+        if self.id.is_some() {
+            sheet.gap(8.0);
+            self.draw_pause(sheet);
+        }
         sheet.error(self.error.as_deref());
         sheet.buttons(None, tr!("취소", "Cancel"), (tr!("저장", "Save"), Style::Accent));
         STILL
     }
-}
 
+    /// 월간 초기화 시각과 격주 기준일. 비워 둘 때가 많아 한 줄에 둔다.
+    fn draw_periods(&self, sheet: &mut Sheet) {
+        let (whole, top, gap) = ((sheet.x, sheet.w), sheet.y, sheet.ui.px(10.0));
+        sheet.w = (sheet.w - gap) / 2;
+        for (label, field, text) in [
+            (tr!("월간 초기화 시각", "Monthly reset time"), Field::Monthly, &self.monthly),
+            (tr!("격주 기준일", "Biweekly ref. date"), Field::Anchor, &self.anchor),
+        ] {
+            sheet.y = top;
+            sheet.label(label);
+            sheet.field(field, text, &self.hint(field));
+            sheet.x += sheet.w + gap;
+        }
+        (sheet.x, sheet.w) = whole;
+    }
+
+    /// 쉬게 하는 체크와, 켜면 그 오른쪽에 나오는 복귀일.
+    fn draw_pause(&self, sheet: &mut Sheet) {
+        let (top, whole, field) = (sheet.y, sheet.w, sheet.ui.px(146.0));
+        if self.paused {
+            sheet.w -= field + sheet.ui.px(8.0);
+        }
+        sheet.gap(2.0);
+        sheet.check(self.paused, tr!("잠시 쉬기 (보관)", "Pause this game"), FormAction::TogglePause);
+        sheet.gap(2.0);
+        sheet.w = whole;
+        if self.paused {
+            let area = Area { x: sheet.x + whole - field, y: top, w: field, h: sheet.ui.px(32.0) };
+            sheet.ui.field(area, &self.until, &self.hint(Field::Return), typed(Field::Return));
+        }
+    }
+}
 impl GameForm {
     /// 지금 보일 아이콘과 바꾸는 버튼.
     fn draw_icon(&self, sheet: &mut Sheet) {
@@ -1252,9 +1692,9 @@ fn preset_game<'a>(state: &'a State, preset: &GamePreset) -> Option<&'a Game> {
 }
 
 impl PresetRow {
-    fn new(preset: &GamePreset, game: Option<&Game>) -> Self {
+    fn new(preset: &GamePreset, game: Option<&Game>, now: DateTime) -> Self {
         let owned: Vec<_> = preset.all().map(|task| game.is_some_and(|game| task.is_in(game))).collect();
-        let paused = game.is_some_and(|game| game.paused);
+        let paused = game.is_some_and(|game| game.is_paused(now));
         Self { added: game.is_some(), paused, chosen: vec![false; owned.len()], owned }
     }
 
@@ -1292,7 +1732,11 @@ pub struct PresetForm {
 impl PresetForm {
     pub fn new(state: &State) -> Self {
         let templates = state.templates.clone();
-        let rows = templates.games.iter().map(|preset| PresetRow::new(preset, preset_game(state, preset))).collect();
+        let rows = templates
+            .games
+            .iter()
+            .map(|preset| PresetRow::new(preset, preset_game(state, preset), state.now))
+            .collect();
         Self { templates, rows, open: None, only: None, error: None }
     }
 
@@ -1384,7 +1828,7 @@ impl PresetForm {
             self.error = Some(error.0);
             return Outcome::Stay;
         }
-        let (mut games, mut grown) = (Vec::new(), None);
+        let (mut games, mut grown) = (Vec::new(), Vec::new());
         for (preset, row) in self.templates.games.iter().zip(&self.rows).filter(|(_, row)| row.count() > 0) {
             // 창을 연 사이 동기화로 게임이나 숙제가 생겼을 수 있으므로 지금 있는 것을 다시 본다.
             let game = preset_game(state, preset);
@@ -1393,19 +1837,22 @@ impl PresetForm {
             match game.map(|game| game.id.clone()) {
                 Some(id) => {
                     let tasks: Vec<_> = tasks.into_iter().map(|task| task.create_task()).collect();
-                    state.add_tasks(&id, tasks);
+                    let added = !tasks.is_empty();
+                    if added {
+                        state.add_tasks(&id, tasks);
+                        grown.push(id.clone());
+                    }
                     state.see_template(&id);
-                    grown.get_or_insert(id);
                 }
                 None => games.push(preset.create_game_with(|task| tasks.iter().any(|t| t.name == task.name))),
             }
         }
+        // 보관해 둔 게임에 숙제를 더했으면 다시 하려는 것이다.
+        state.resume_games(&grown);
         if !games.is_empty() {
             state.add_games(games);
-        } else if let Some(id) = grown {
-            // 보관해 둔 게임에 숙제를 더했으면 다시 하려는 것이다.
-            state.resume_game(&id);
-            state.show_game(&id);
+        } else if let Some(id) = grown.first() {
+            state.show_game(id);
         } else {
             // 아무것도 고르지 않았으면 창을 그대로 둔다.
             return Outcome::Stay;
@@ -1541,6 +1988,17 @@ impl PresetForm {
             if task.target > 1 {
                 kind += &trf!(" {}회", " {}×", task.target);
             }
+            // 게임 설정과 따로 초기화되거나 먼저 마감되는 숙제는 고르기 전에 알린다.
+            if let Some(day) = task.reset_weekday.filter(|_| task.kind == TaskKind::Weekly) {
+                let day = weekday_name(day as usize);
+                kind += &trf!(" · {day}요일", " · {day}");
+            }
+            if let Some(day) = task.reset_day.filter(|_| task.kind == TaskKind::Monthly) {
+                kind += &trf!(" · {day}일", " · day {day}");
+            }
+            if let Some(minutes) = task.cutoff_minutes.filter(|_| task.kind != TaskKind::Season) {
+                kind += &trf!(" · {minutes}분 전 마감", " · closes {minutes}m early");
+            }
             if task.is_optional {
                 kind += tr!(" · 부가", " · optional");
             }
@@ -1581,7 +2039,7 @@ impl CodesForm {
     }
 
     fn listed<'a>(&self, state: &'a State) -> Vec<(&'a Game, Vec<&'a RedeemCode>)> {
-        let wanted = |game: &&Game| self.game.as_ref().map_or(!game.paused, |id| *id == game.id);
+        let wanted = |game: &&Game| self.game.as_ref().map_or(!game.is_paused(state.now), |id| *id == game.id);
         let codes = |game: &'a Game| {
             let mut codes: Vec<_> = state.codes(game).map(|(code, _)| code).collect();
             codes.sort_by_key(|code| self.used.iter().any(|(id, used)| (id, used) == (&game.id, &code.code)));
@@ -1638,8 +2096,8 @@ impl CodesForm {
             );
         } else {
             let text = tr!(
-                "복사해서 게임에 넣은 뒤 눌러서 표시해 두세요. '미확인'은 확인하지 않은 코드라 안 될 수 있어요.",
-                "Copy a code, redeem it in the game, then click to mark it. 'Unverified' codes may not work."
+                "복사해서 게임에 넣은 뒤 눌러서 표시해 두세요. '미확인'은 해외 목록에 올라온 것이라 안 될 수 있어요.",
+                "Copy a code, redeem it in the game, then click to mark it. 'Unverified' codes come from community lists and may not work."
             );
             let copied = tr!(
                 "복사했어요. 게임에 넣은 뒤 '썼어요'를 누르면 모든 기기에 표시돼요.",
@@ -2690,7 +3148,7 @@ mod tests {
         assert_eq!(kept, (TaskKind::Daily, Some("19:00"), Some("18:00")));
         assert_eq!(task.start_date, Some(DateTime::day(2027, 1, 2)));
         assert!(Homework::open(&mut state.data).is_ok());
-        let request = SyncRequest { basis: None, games: state.data.games.clone() };
+        let request = SyncRequest { basis: None, games: state.data.games.clone(), ..SyncRequest::default() };
         assert!(merge("s", vec![], &HashSet::new(), request).is_ok());
 
         // 시즌으로 되돌릴 때는 실제로 저장할 값 전체를 본다.

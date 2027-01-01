@@ -39,7 +39,7 @@
 
 | 메서드와 경로 | 본문 및 응답 |
 |---|---|
-| `POST /api/tasks/{id}/count` | `{"count":2}`. 0부터 목표까지 제한, 0은 해제 |
+| `POST /api/tasks/{id}/count` | `{"count":2,"requestId":"…"}`. 0부터 목표까지 제한, 0은 해제. `requestId`(선택)가 같으면 한 번만 반영한다 |
 | `POST /api/games/{id}/complete` | 중요 숙제만 전부 완료 |
 | `POST /api/games/{id}/clear` | 부가와 부분 진행까지 모두 해제 |
 | `POST /api/games/{id}/mark` | `{"done":true,"importantOnly":false}`. 기본은 부가 포함 |
@@ -48,7 +48,7 @@
 
 | 메서드와 경로 | 본문 및 응답 |
 |---|---|
-| `POST /api/games`, `PATCH /api/games/{id}` | 예시 `{"name":"별빛 여행","resetTime":"05:00","weeklyResetDay":"Friday"}`. 추가 옵션은 `monthlyResetTime`, `biweeklyAnchor`, `collapsed`, `paused`, `muted`, `presetId`, `icon`(Base64로 적은 PNG나 JPEG, `null`이면 지운다) |
+| `POST /api/games`, `PATCH /api/games/{id}` | 예시 `{"name":"별빛 여행","resetTime":"05:00","weeklyResetDay":"Friday"}`. 추가 옵션은 `monthlyResetTime`, `biweeklyAnchor`, `collapsed`, `paused`, `pausedUntil`, `muted`, `presetId`, `icon`(Base64로 적은 PNG나 JPEG, `null`이면 지운다) |
 | `DELETE /api/games/{id}` | 게임과 그 숙제 삭제 |
 | `POST /api/games/{id}/move` | `{"index":0}` |
 | `GET /api/games/{id}/icon` | 올린 아이콘 그림. State의 `icon`을 `?v=`로 붙이면 브라우저가 오래 보관한다. 없으면 400 |
@@ -59,7 +59,7 @@
 
 | 메서드와 경로 | 본문 및 응답 |
 |---|---|
-| `POST /api/games/{id}/tasks`, `PATCH /api/tasks/{id}` | 예시 `{"name":"주간 보스","kind":"Weekly","optional":true,"target":3}`. 추가 옵션은 `resetTimeOverride`, `biweeklyAnchor`, `startDate`, `endDate`, `endTimeOverride`, `sourceKey`, `sourceUrl`, `video`, `note` |
+| `POST /api/games/{id}/tasks`, `PATCH /api/tasks/{id}` | 예시 `{"name":"주간 보스","kind":"Weekly","optional":true,"target":3}`. 추가 옵션은 `resetTimeOverride`, `biweeklyAnchor`, `resetWeekday`, `resetDay`, `cutoffMinutes`, `startDate`, `endDate`, `endTimeOverride`, `sourceKey`, `sourceUrl`, `video`, `note` |
 | `POST /api/tasks/{id}/move` | `{"index":0}`. 중요 또는 부가 목록 안의 순서 |
 | `DELETE /api/tasks/{id}` | 숙제 삭제. State에 `removed: [{gameId,index,task}]`를 붙여 반환 |
 | `POST /api/tasks/restore` | `{"removed":[…]}`. 위의 `removed`를 그대로 보내면 원래 자리에 새 ID로 되살린다 |
@@ -70,6 +70,8 @@
 |---|---|
 | `POST /api/events` | `events-import`와 같은 본문. State에 처리 결과 `import`를 붙여 반환 |
 | `POST /api/events/templates` | **관리자.** 같은 본문을 템플릿의 이벤트로 넣거나 고친다. 게임은 `preset`으로만 정한다. State가 아니라 `{created,updated,unchanged,items,skipped}`를 반환 |
+| `POST /api/tasks` | `tasks-import`와 같은 본문. State에 처리 결과 `import`를 붙여 반환 |
+| `POST /api/tasks/templates` | **관리자.** 같은 본문을 템플릿의 숙제로 넣거나 고친다. 게임은 `preset`으로만 정한다. `{created,updated,unchanged,items,skipped}`를 반환 |
 | `DELETE /api/events/ended` | 끝난 시즌 숙제를 모두 삭제. 보관한 게임의 것은 남긴다. 선택적으로 `?gameId=…`. State에 `removed`를 붙여 반환 |
 
 ### 템플릿에서 가져오기
@@ -89,7 +91,7 @@
 | `POST /api/presets` | 새 템플릿. `{"name":"별빛 여행","resetTime":"05:00","tasks":[{"name":"주간 보스","kind":"Weekly","target":3}]}` 또는 내 게임을 올리는 `{"gameId":"…","gameRevision":12,"eventKeys":[]}`. 이벤트 공개 범위는 [템플릿 고치기](SERVER.md#템플릿-고치기) 참고 |
 | `PATCH /api/presets/{presetId}`, `DELETE /api/presets/{presetId}` | 고칠 수 있는 것은 `name`, `resetTime`, `weeklyResetDay`, `monthlyResetTime`, `biweeklyAnchor`, `note`. 삭제는 204 |
 | `POST /api/presets/{presetId}/move`, `POST /api/presets/{presetId}/tasks/{taskId}/move` | `{"index":0}` |
-| `POST /api/presets/{presetId}/tasks` | 숙제를 더한다. `name`, `kind`, `optional`, `target`(1~999), `resetTimeOverride`, `biweeklyAnchor` |
+| `POST /api/presets/{presetId}/tasks` | 숙제를 더한다. `name`, `kind`, `optional`, `target`(1~999), `resetTimeOverride`, `biweeklyAnchor`, `resetWeekday`, `resetDay`, `cutoffMinutes`, `sourceUrl`, `video`, `note` |
 | `PATCH /api/presets/{presetId}/tasks/{taskId}`, `DELETE /api/presets/{presetId}/tasks/{taskId}` | 템플릿의 숙제를 고치거나 뺀다. ID는 템플릿의 `tasks[].id`이고 이름을 바꿔도 그대로다. 마지막 하나는 뺄 수 없다 |
 | `POST /api/presets/{presetId}/events`, `PATCH /api/presets/{presetId}/events/{key}`, `DELETE /api/presets/{presetId}/events/{key}` | 이벤트 하나를 더하거나 고치거나 뺀다. `{"sourceKey":"ev-winter","name":"겨울 이벤트","startDate":"2026-12-17","endDate":"2027-01-07"}`. 추가 옵션은 `resetTimeOverride`, `endTimeOverride`, `optional`, `target`, `sourceUrl`, `video`, `note`. `key`는 `sourceKey`를 URL에 맞게 인코딩한다 |
 | `POST /api/presets/{presetId}/codes`, `DELETE /api/presets/{presetId}/codes/{code}` | 리딤코드를 적거나 지운다. `{"code":"GIFT2026","rewards":"젬 ×100","expires":"2026-12-31","url":null,"verified":false}`. `expires`는 쓸 수 있는 마지막 날이다. `verified`의 기본은 `true`이고, 공식 공지에서 본 것이 아니면 `false`로 보낸다. 서버가 모은 코드는 지울 수 없다 |
@@ -112,8 +114,8 @@
 |---|---|
 | `GET /api/widget` | 내려받을 수 있는 PC 위젯 `{version,size,sha256}`. 해시는 주소를 붙이기 전의 것이라 받은 파일의 앞 `size`바이트로 견준다. 올려 둔 것이 없으면 404 |
 | `GET /api/widget/download` | 그 실행 파일. `HomeworkWidget.exe`라는 이름으로 준다. 파일 끝에 지금 접속한 주소를 붙이므로(`crates\core\src\origin.rs`) 올려 둔 파일과 해시가 다르다 |
-| `GET /api/sync[?wait=12]` | 원본 게임 스냅샷 `{serverId,revision,games,periods,notes,videos,icons,pauses,endTimes,templates}`. 대기는 state와 같은 규칙 |
-| `POST /api/sync` | Core 클라이언트 전용 `{basis:{serverId,games},games}`. 첫 연결은 basis가 null. 병합 후 원본 스냅샷 반환 |
+| `GET /api/sync[?wait=12]` | 원본 게임 스냅샷 `{serverId,revision,games,periods,notes,videos,icons,pauses,endTimes,resetDays,noteFlags,pauseUntil,cutoffs,templates}`. 대기는 state와 같은 규칙 |
+| `POST /api/sync` | Core 클라이언트 전용 `{basis:{serverId,games},games,requestId?,prior?}`. 본문은 16MB까지. 첫 연결은 basis가 null. 병합 후 원본 스냅샷 반환 |
 
 상태와 원본 스냅샷의 용도가 다르므로 `State`를 `/api/sync`로 전송하지 않는다.
 
@@ -125,7 +127,7 @@
   "now": "2026-12-20T04:30:00+09:00",
   "templates": "3f9a0c1d2e4b5a67", "admin": false,
   "games": [{
-    "id": "g", "name": "은하 탐험대", "presetId": "galaxy", "paused": false, "muted": false,
+    "id": "g", "name": "은하 탐험대", "presetId": "galaxy", "paused": false, "pausedUntil": null, "muted": false,
     "resetTime": "04:00", "weeklyResetDay": "Monday", "monthlyResetTime": null, "biweeklyAnchor": null,
     "done": 0, "total": 1,
     "nextDailyReset": "2026-12-21T04:00:00+09:00", "newTasks": [],
@@ -137,7 +139,7 @@
     "tasks": [{
       "id": "t", "name": "유적 탐험", "kind": "Weekly", "kindLabel": "주간",
       "optional": false, "target": 3, "count": 1, "done": false,
-      "nextReset": "2026-12-21T04:00:00+09:00", "ownReset": true, "resetTimeOverride": null, "endTimeOverride": null, "biweeklyAnchor": null,
+      "nextReset": "2026-12-21T04:00:00+09:00", "ownReset": true, "resetTimeOverride": null, "endTimeOverride": null, "biweeklyAnchor": null, "resetWeekday": null, "resetDay": null, "cutoffMinutes": null, "deadline": null, "pastCutoff": false,
       "active": true, "dueToday": true, "daysLeft": null, "endingSoon": false, "startsAt": null, "endsAt": null, "reversed": false, "key": null, "url": null, "video": null, "note": null
     }]
   }]
@@ -151,6 +153,7 @@
 | `templates` | 템플릿의 버전. 달라지면 `GET /api/presets`를 다시 읽는다 |
 | `admin` | 템플릿을 고칠 수 있는 계정인지 |
 | `games[].paused` | 보관한 게임. 목록에 그대로 들어 있으므로 오늘의 합계에서는 빼고 센다 |
+| `games[].pausedUntil` | 쉬는 게임이 저절로 돌아오는 날. 쉬지 않거나 정하지 않았으면 null |
 | `games[].muted` | 알림을 끈 게임 |
 | `games[].done`, `games[].total` | 완료 수와 총수. 중요 숙제 기준이다 |
 | `games[].nextDailyReset` | 일일 숙제 중 가장 빠른 초기화. 일일 숙제가 없으면 게임 기본 시각이다 |
@@ -166,6 +169,9 @@
 | `tasks[].ownReset` | 게임의 일일 초기화를 그대로 따르는 일일 숙제만 false |
 | `tasks[].resetTimeOverride` | 그 숙제만 따로 둔 초기화 시각(시즌은 시작 시각). 게임 설정을 따르면 null |
 | `tasks[].endTimeOverride` | 시즌이 끝나는 시각. 시작 시각과 같으면 null |
+| `tasks[].resetWeekday`, `tasks[].resetDay` | 그 숙제만 따로 둔 주간 초기화 요일과 월간 초기화 날짜. 없으면 null |
+| `tasks[].cutoffMinutes`, `tasks[].deadline`, `tasks[].pastCutoff` | 초기화 전 입장 마감 시간(분), 마감 시각, 마감 후 초기화 대기 여부 |
+| `tasks[].lastRequestId` | 지금 횟수를 적은 요청의 `requestId`. 다른 기기나 버튼이 바꿨으면 생략된다 |
 | `tasks[].dueToday` | 오늘까지 해야 하는 숙제인지. 완료 여부와 무관하다 |
 | `tasks[].daysLeft` | 진행 중이고 종료일이 있는 시즌 숙제의 남은 날(마지막 날 0). 그 외에는 null |
 | `tasks[].endingSoon` | `daysLeft`가 6 이하인지. 완료 여부와 무관하다 |

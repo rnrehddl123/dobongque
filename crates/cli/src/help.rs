@@ -24,10 +24,15 @@ pub const HELP: Help = Help {
     values: "시각은 한국 현지 HH:mm, 기준일은 yyyy-MM-dd, 참·거짓은 true|false, 순서는 0부터입니다. none은 지정 해제입니다.",
     game_options: "--name 이름 --reset 시각 --weekday Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday \
                    --monthly 시각|none --anchor 기준일|none --collapsed true|false --preset 프리셋ID|none \
-                   --paused true|false (보관: 화면·집계·알림에서 빼고 기록은 둠) --muted true|false (알림과 긴급 표시만 끔) \
+                   --paused true|false (보관: 화면·집계·알림에서 빼고 기록은 둠) \
+                   --paused-until yyyy-MM-dd|none (그날 0시까지만 보관하고 저절로 꺼냄. 날짜를 주면 --paused true와 같고 오늘보다 \
+                   뒤여야 함. none은 직접 꺼낼 때까지) --muted true|false (알림과 긴급 표시만 끔) \
                    --icon 그림파일|none (24KB, 512×512픽셀 이하의 PNG나 JPEG)",
     task_options: "--name 이름 --kind Daily|Weekly|Monthly|Biweekly|Season --optional true|false --target 양의정수 \
                    --reset 시각|none --anchor 기준일|none --start 시작일|none --end 종료일|none --end-time 종료시각|none \
+                   --weekday Monday~Sunday|none (주간 숙제만 다른 요일에 초기화) \
+                   --day 1~31|none (월간 숙제만 1일이 아닌 날에 초기화. 그 날짜가 없는 달은 말일) \
+                   --cutoff 분|none (초기화 1~720분 전에 입장이 막히는 숙제. 시즌에는 쓰지 않음) \
                    --key 일정키|none \
                    --url 출처주소|none --video 영상링크|none --note 노트|none",
     events: "시즌 숙제에 --start, --end를 주면 이벤트 달력에 표시됩니다. 시작일과 종료일의 초기화 시각(--reset 우선, 없으면 \
@@ -48,7 +53,10 @@ pub const HELP: Help = Help {
          일정을 골라 보여 줌. 저장하지 않음. 분류를 적으면 모두 붙은 것만, 고를 이름은 categories에. 읽지 못한 것은 까닭과 함께 \
          skipped로. events를 공지와 견준 뒤 {\"events\":[…]}로 묶어 events-import에 넣음",
         "events-import --file 경로  UTF-8 JSON {\"events\":[{\"preset\"|\"game\",\"key\",\"name\",\"start\",\"end\",\
-         \"startTime\",\"endTime\",\"url\",\"optional\",\"target\"}]}을 한꺼번에 반영. 없는 게임은 skipped로 보고",
+         \"startTime\",\"endTime\",\"url\",\"video\",\"note\",\"optional\",\"target\"}]}을 한꺼번에 반영. 적지 않은 항목은 그대로 둠. 없는 게임은 skipped로 보고",
+        "tasks-import --file 경로  UTF-8 JSON {\"tasks\":[{\"preset\"|\"game\",\"name\",\"kind\",\"optional\",\"target\",\"time\",\
+         \"weekday\",\"day\",\"cutoff\",\"anchor\",\"url\",\"video\",\"note\"}]}을 한꺼번에 반영. 게임에 같은 이름의 숙제가 있으면 적은 항목만 \
+         고치고 없으면 추가(kind 필요). null은 지정 해제. 하나라도 잘못되면 아무것도 저장하지 않음",
         "presets  템플릿(프리셋) 목록과 숙제. 서버에서 마지막으로 받은 것",
         "preset-add --preset 프리셋ID  숙제까지 복사",
         "upgrade [--game ID]  기존 이름 또는 새 이름이 일치하는 목표 1 숙제에 횟수 적용",
@@ -58,7 +66,7 @@ pub const HELP: Help = Help {
         "game-move --game ID --index 순서",
         "game-remove --game ID  숙제까지 삭제",
         "task-add --game ID --name 이름 [숙제 옵션]  기본은 일일·중요·1회",
-        "task-edit --task ID 숙제옵션...  목표 변경 시 현재 횟수 유지, 새 목표 초과분 제외",
+        "task-edit --task ID 숙제옵션...  목표 변경 시 이번 주기의 횟수 유지, 새 목표 초과분 제외. 요일이나 날짜를 함께 바꾸면 새 주기로 셈",
         "task-move --task ID --index 순서  중요 또는 부가 목록 안에서 이동",
         "task-remove --task ID",
         "count --task ID --value 횟수  0부터 목표까지, 0은 해제",
@@ -74,6 +82,6 @@ pub const HELP: Help = Help {
          --stamina-alert는 행동력이 가득 차기 몇 분 전에 미리 알릴지, \
          --language none은 Windows의 표시 언어를 따름, 단축키는 Alt+Shift+H",
         "api --path /api/... [--method GET|POST|PATCH|DELETE] [--file 본문.json]  서버 API 호출. --dry-run은 GET이 아니면 \
-         보내지 않고 보여 줌",
+         보내지 않고 보여 줌. 알림을 받는 곳의 주소와 토큰, 비밀번호는 가림",
     ],
 };

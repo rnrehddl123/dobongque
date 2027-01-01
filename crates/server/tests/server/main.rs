@@ -3,6 +3,8 @@
 mod accounts;
 mod http;
 mod outside;
+mod retries;
+mod spread;
 mod support;
 #[cfg(windows)]
 mod sync;

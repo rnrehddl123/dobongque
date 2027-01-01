@@ -10,7 +10,7 @@ use crate::theme;
 use crate::ui::{Align, Frame, Tools, Ui};
 use homework_core::address::Address;
 use homework_core::note::Link;
-use homework_core::{Game, Language, Theme, lang};
+use homework_core::{DateTime, Game, Language, Theme, lang};
 use std::borrow::Cow;
 
 /// 그림자가 번지는 바깥 여백 (DIP)
@@ -103,10 +103,27 @@ pub fn rows(state: &State, menu: &Menu) -> Vec<Row> {
                     name.into()
                 }
             };
-            let row = |game: &Game| {
-                item(trf!("'{}' 꺼내기", "Resume '{}'", name(&game.name)), Action::ResumeGame(game.id.clone()))
+            let resume = |game: &Game| {
+                let name = name(&game.name);
+                let label = match game.resume_at(state.now).map(DateTime::ymd) {
+                    Some((_, month, day)) => {
+                        trf!("'{name}' 꺼내기 ({month}/{day} 복귀)", "Resume '{name}' (returns {month}/{day})")
+                    }
+                    None => trf!("'{name}' 꺼내기", "Resume '{name}'"),
+                };
+                item(label, Action::ResumeGame(game.id.clone()))
             };
-            state.paused().map(row).collect()
+            // 쉬는 게임은 화면에 없어서 게임 메뉴를 열 수 없으므로, 설정과 복귀일은 여기에서 연다.
+            let edit = |game: &Game| {
+                let name = name(&game.name);
+                item(trf!("'{name}' 설정·복귀일…", "'{name}' settings…"), Action::EditGame(game.id.clone()))
+            };
+            let mut rows: Vec<_> = state.paused().map(resume).collect();
+            if !rows.is_empty() {
+                rows.push(Row::Line);
+                rows.extend(state.paused().map(edit));
+            }
+            rows
         }
         Menu::Task(id) => {
             let Some(info) = state.task(id) else { return vec![] };
@@ -450,11 +467,24 @@ mod tests {
         assert!(muted(&state));
         let more = |id: &str, name: &str| Game { id: id.into(), name: name.into(), paused: true, ..Game::default() };
         state.data.games.extend([more("x", "쉬는 게임"), more("y", &"가".repeat(40))]);
+        state.data.games[1].paused_until = Some(state.now.date().plus_days(7));
         assert_eq!(last(&state)[1..3], ["잠시 쉬기 (보관)", "보관한 게임 2개…"]);
         assert!(labels(&rows(&state, &TRAY)).contains(&"보관한 게임 2개…"));
         let paused = rows(&state, &Menu::Paused);
-        assert_eq!(labels(&paused), ["'쉬는 게임' 꺼내기".into(), format!("'{}…' 꺼내기", "가".repeat(23))]);
+        let long = "가".repeat(23);
+        let (_, month, day) = state.now.date().plus_days(7).ymd();
+        assert_eq!(
+            labels(&paused),
+            [
+                format!("'쉬는 게임' 꺼내기 ({month}/{day} 복귀)"),
+                format!("'{long}…' 꺼내기"),
+                "-".into(),
+                "'쉬는 게임' 설정·복귀일…".into(),
+                format!("'{long}…' 설정·복귀일…")
+            ]
+        );
         assert!(matches!(&paused[0], Row::Item { action: Action::ResumeGame(id), .. } if id == "x"));
+        assert!(matches!(&paused[3], Row::Item { action: Action::EditGame(id), .. } if id == "x"));
         state.data.games.truncate(1);
         assert!(
             rows(&state, &Menu::Game("없음".into())).is_empty() && rows(&state, &Menu::Task("없음".into())).is_empty()

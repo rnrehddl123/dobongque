@@ -1,7 +1,7 @@
 //! 숙제가 초기화되는 때와 지금의 상태. 초기화 시각 정각은 새 주기에 속한다.
 
 use crate::model::{Game, SeasonPhase, Task, TaskKind, Weekday};
-use crate::time::{DAY, DateTime, HOUR, parse_time};
+use crate::time::{DAY, DateTime, HOUR, MINUTE, days_in_month, parse_time};
 
 const FALLBACK_TIME: i64 = 5 * HOUR;
 
@@ -14,6 +14,14 @@ pub fn last_weekly(now: DateTime, time: i64, day: Weekday) -> DateTime {
     let back = (now.weekday() + 7 - day as u32) % 7;
     let candidate = now.date().plus_days(-(back as i64)).plus(time);
     if candidate <= now { candidate } else { candidate.plus_days(-7) }
+}
+
+/// `at`이 있는 달에서 `months`달 뒤의 `day`일. 그 날짜가 없는 달은 말일이다.
+fn month_day(at: DateTime, months: i32, day: i32) -> DateTime {
+    let (_, _, today) = at.ymd();
+    let first = at.date().plus_days(1 - today as i64).plus_months(months);
+    let (year, month, _) = first.ymd();
+    first.plus_days(day.clamp(1, days_in_month(year, month) as i32) as i64 - 1)
 }
 
 pub fn is_done(game: &Game, task: &Task, now: DateTime) -> bool {
@@ -39,6 +47,33 @@ pub fn set_count(task: &mut Task, count: i32, now: DateTime) {
     task.done_at = (task.count == task.target).then_some(now);
 }
 
+/// 목표를 바꾼 숙제의 횟수를 새 목표에 맞춘다. 새 요일, 날짜, 주기와 목표를 모두 적은 **뒤에** 부른다.
+/// 진행한 것이 아니므로 시각을 새로 적지 않는다. 그래야 다른 기기에서 실제로 한 것보다 늦은 기록이 되지 않는다.
+pub fn retarget(game: &Game, task: &mut Task, old_target: i32, now: DateTime) {
+    if task.target == old_target {
+        return;
+    }
+    let last = last_reset(game, task, now);
+    let current = |at: &DateTime| *at >= last;
+    if task.done_at.as_ref().is_some_and(current) {
+        if task.target > old_target {
+            task.count = old_target;
+            // 구버전 파일에는 완료 시각만 새것일 수 있다.
+            task.counted_at = task.counted_at.filter(current).or(task.done_at);
+            task.done_at = None;
+        } else {
+            task.count = task.target;
+        }
+    } else if task.counted_at.as_ref().is_some_and(current) {
+        task.count = task.count.clamp(0, old_target.max(0));
+        if task.target <= task.count {
+            task.count = task.target;
+            task.done_at = task.counted_at;
+        }
+    }
+    // 지난 주기의 기록은 그대로 둔다. 요일을 되돌리면 다시 이번 주기의 것이 된다.
+}
+
 pub fn last_reset(game: &Game, task: &Task, now: DateTime) -> DateTime {
     last_boundary(game, task.kind, Some(task), now)
 }
@@ -47,15 +82,31 @@ pub fn last_reset(game: &Game, task: &Task, now: DateTime) -> DateTime {
 /// 기간이 없거나 이미 끝났으면 `DateTime::MAX`다.
 pub fn next_reset(game: &Game, task: &Task, now: DateTime) -> DateTime {
     if task.kind != TaskKind::Season {
-        return advance(last_reset(game, task, now), task.kind);
+        return advance(last_reset(game, task, now), task.kind, Some(task));
     }
     let later = |at: &DateTime| *at > now;
     season_start(game, task).filter(later).or_else(|| season_end(game, task).filter(later)).unwrap_or(DateTime::MAX)
 }
 
+/// 이 숙제를 늦어도 언제까지 해야 하는지. 입장 마감(`Task::cutoff_minutes`)이 없으면 다음 초기화와 같다.
+/// 마감이 지나도 초기화될 때까지는 지난 마감 시각을 돌려준다.
+pub fn effective_deadline(game: &Game, task: &Task, now: DateTime) -> DateTime {
+    let next = next_reset(game, task, now);
+    let cutoff = task.cutoff_minutes.filter(|_| task.kind != TaskKind::Season);
+    cutoff.map_or(next, |minutes| next.plus(-i64::from(minutes) * MINUTE))
+}
+
+/// 못 끝낸 채 입장이 마감되어 초기화를 기다리는 숙제인지.
+pub fn is_past_cutoff(game: &Game, task: &Task, now: DateTime) -> bool {
+    task.kind != TaskKind::Season
+        && task.cutoff_minutes.is_some()
+        && !is_done(game, task, now)
+        && now >= effective_deadline(game, task, now)
+}
+
 /// 개별 설정이 없는 숙제의 다음 초기화.
 pub fn next_reset_of(game: &Game, kind: TaskKind, now: DateTime) -> DateTime {
-    advance(last_boundary(game, kind, None, now), kind)
+    advance(last_boundary(game, kind, None, now), kind, None)
 }
 
 // ───── 시즌 숙제의 기간 ─────
@@ -99,9 +150,11 @@ pub fn is_reversed(game: &Game, task: &Task) -> bool {
     !is_forward(task, Some(game))
 }
 
-/// 화면에서 이 숙제의 초기화를 따로 적을지. 게임의 일일 초기화를 그대로 따르는 일일 숙제만 false다.
+/// 화면에서 이 숙제의 초기화를 따로 적을지. 게임의 일일 초기화를 그대로 따르고 입장 마감도 없는 일일 숙제만 false다.
 pub fn has_own_reset(game: &Game, task: &Task, now: DateTime) -> bool {
-    task.kind != TaskKind::Daily || next_reset(game, task, now) != next_reset_of(game, TaskKind::Daily, now)
+    task.kind != TaskKind::Daily
+        || task.cutoff_minutes.is_some()
+        || next_reset(game, task, now) != next_reset_of(game, TaskKind::Daily, now)
 }
 
 pub fn phase(game: &Game, task: &Task, now: DateTime) -> SeasonPhase {
@@ -120,9 +173,10 @@ pub fn is_active(game: &Game, task: &Task, now: DateTime) -> bool {
 }
 
 /// 오늘까지 해야 하는 숙제인지 (완료 여부와 무관). 일일 숙제는 항상 해당하고, 나머지는 오늘이 끝나기 전에
-/// 초기화되거나 끝나는 것만 해당한다.
+/// 초기화되거나 끝나거나 입장이 마감되는 것만 해당한다.
 pub fn is_due_today(game: &Game, task: &Task, now: DateTime) -> bool {
-    task.kind == TaskKind::Daily || is_active(game, task, now) && next_reset(game, task, now) <= end_of_today(game, now)
+    task.kind == TaskKind::Daily
+        || is_active(game, task, now) && effective_deadline(game, task, now) <= end_of_today(game, now)
 }
 
 /// 진행 중인 시즌 숙제를 할 수 있는 날이 오늘 말고 며칠 더 남았는지. 마지막 날이면 0, 종료일이 없거나 진행 중이 아니면 None.
@@ -160,11 +214,10 @@ fn last_boundary(game: &Game, kind: TaskKind, task: Option<&Task>, now: DateTime
     let monthly = || game.monthly_reset_time.as_deref().filter(|_| kind == TaskKind::Monthly).and_then(parse_time);
     let time = own.or_else(monthly).unwrap_or_else(|| game_time(game));
     match kind {
-        TaskKind::Weekly => last_weekly(now, time, game.weekly_reset_day),
+        TaskKind::Weekly => last_weekly(now, time, task.and_then(|t| t.reset_weekday).unwrap_or(game.weekly_reset_day)),
         TaskKind::Monthly => {
-            let (_, _, day) = now.ymd();
-            let first = now.date().plus_days(1 - day as i64).plus(time);
-            if first <= now { first } else { first.plus_months(-1) }
+            let this = month_day(now, 0, reset_day(task)).plus(time);
+            if this <= now { this } else { month_day(now, -1, reset_day(task)).plus(time) }
         }
         TaskKind::Biweekly => {
             // 기준일이 없으면 2001년 첫 주의 주간 초기화 요일부터 2주마다 갱신한다.
@@ -180,11 +233,16 @@ fn last_boundary(game: &Game, kind: TaskKind, task: Option<&Task>, now: DateTime
     }
 }
 
-fn advance(last: DateTime, kind: TaskKind) -> DateTime {
+fn reset_day(task: Option<&Task>) -> i32 {
+    task.and_then(|t| t.reset_day).unwrap_or(1)
+}
+
+fn advance(last: DateTime, kind: TaskKind, task: Option<&Task>) -> DateTime {
     match kind {
         TaskKind::Daily => last.plus_days(1),
         TaskKind::Weekly => last.plus_days(7),
-        TaskKind::Monthly => last.plus_months(1),
+        // 말일로 당겨진 달에서도 원래 날짜로 돌아간다 (1월 31일 → 2월 28일 → 3월 31일).
+        TaskKind::Monthly => month_day(last, 1, reset_day(task)).plus(last.time_of_day()),
         TaskKind::Biweekly => last.plus_days(14),
         TaskKind::Season => DateTime::MAX,
     }

@@ -147,6 +147,8 @@ pub struct State {
     pub unsaved: bool,
     /// 게임이나 숙제가 바뀔 때마다 올라간다. 동기화 중에 바뀌었는지 알아본다.
     pub version: u64,
+    /// 밖에서 파일의 기준점까지 바꿀 때마다 올라간다. 그 전에 서버로 보낸 것은 지금 숙제의 이전 상태가 아니다.
+    pub origin: u64,
 }
 
 fn first_of_month(day: DateTime) -> DateTime {
@@ -165,7 +167,7 @@ impl State {
         let first = games
             .iter()
             .filter(|g| g.deadline.is_some())
-            .min_by_key(|g| g.deadline)
+            .min_by_key(|g| g.urgency())
             .or_else(|| games.iter().find(|g| g.important > g.done))
             .or(games.first());
         let selected = first.map(|g| g.game.id.clone()).unwrap_or_default();
@@ -191,6 +193,7 @@ impl State {
             linger_until: 0,
             unsaved: false,
             version: 0,
+            origin: 0,
         }
     }
 
@@ -223,12 +226,14 @@ impl State {
 
     /// 화면에 보이는 게임. 쉬는 게임은 데이터에만 남는다.
     fn shown(&self) -> impl Iterator<Item = &Game> {
-        self.data.games.iter().filter(|game| !game.paused)
+        let now = self.now;
+        self.data.games.iter().filter(move |game| !game.is_paused(now))
     }
 
     /// 보관해 두고 쉬는 게임.
     pub fn paused(&self) -> impl Iterator<Item = &Game> {
-        self.data.games.iter().filter(|game| game.paused)
+        let now = self.now;
+        self.data.games.iter().filter(move |game| game.is_paused(now))
     }
 
     /// 이 게임을 가져온 뒤 템플릿에 더해진 숙제.
@@ -311,8 +316,13 @@ impl State {
         if self.shown().any(|game| game.id == self.selected) {
             return;
         }
-        let next = self.data.games.iter().skip(index).find(|game| !game.paused);
+        let next = self.data.games.iter().skip(index).find(|game| !game.is_paused(self.now));
         self.selected = next.or(self.shown().last()).map(|game| game.id.clone()).unwrap_or_default();
+    }
+
+    /// 지금 시각이 바뀐 뒤에 부른다. 모두 쉬다가 꺼낼 날이 된 게임이 있으면 그 게임을 고른다.
+    pub fn woken(&mut self) {
+        self.reselect(0);
     }
 
     fn unfold(&mut self) {
@@ -633,13 +643,40 @@ impl State {
                 }
             }
             Undo::Removed(tasks) => {
+                let mut keys = HashSet::new();
+                let mut error = None;
+                for Removed { game_id, task, .. } in &tasks {
+                    let Some(game) = self.data.games.iter().find(|g| g.id == *game_id) else { continue };
+                    if let Err(err) = homework_core::ops::check_event(game, task) {
+                        error = Some(err.0);
+                        break;
+                    }
+                    if let Some(key) = task.source_key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+                        let clash = game.tasks.iter().any(|other| other.source_key.as_deref() == Some(key))
+                            || !keys.insert((game_id.as_str(), key));
+                        if clash {
+                            error = Some(trf!(
+                                "같은 키 '{}' 일정이 이미 있어서 되돌리지 못했어요.",
+                                "Couldn't undo because an event with key '{}' already exists.",
+                                key
+                            ));
+                            break;
+                        }
+                    }
+                }
+                if let Some(text) = error {
+                    self.push_undo(Undo::Removed(tasks));
+                    self.say(text, false);
+                    return;
+                }
                 for (old, new) in put_back(&mut self.data.games, tasks) {
                     self.rename(&old, &new);
                 }
             }
             Undo::Paused(id) => {
-                if let Some(game) = self.data.games.iter_mut().find(|game| game.id == id && game.paused) {
-                    game.paused = false;
+                let now = self.now;
+                if let Some(game) = self.data.games.iter_mut().find(|game| game.id == id && game.is_paused(now)) {
+                    (game.paused, game.paused_until) = (false, None);
                     self.selected = id;
                 }
             }
@@ -705,16 +742,20 @@ impl State {
     pub fn update_task(&mut self, id: &str, edit: impl FnOnce(&mut Task)) -> bool {
         let Some((g, t)) = self.find(id) else { return false };
         let game = &mut self.data.games[g];
-        let count = clock::current_count(game, &game.tasks[t], self.now);
-        let task = &mut game.tasks[t];
-        let (section, target) = (Section::of(task), task.target);
-        edit(task);
-        // 목표를 바꾸면 이번 주기에 실제로 한 횟수만 새 목표 안에서 유지한다.
-        if task.target != target {
-            clock::set_count(task, count, self.now);
+        let old = &game.tasks[t];
+        let mut task = old.clone();
+        edit(&mut task);
+        // 주기나 초기화 시각을 함께 바꿨을 수 있으므로 모두 적은 뒤에 횟수를 새 목표에 맞춘다.
+        if task.target != old.target {
+            clock::retarget(game, &mut task, old.target, self.now);
         }
-        if Section::of(task) != section {
-            let task = game.tasks.remove(t);
+        // 직접 고친 것은 템플릿이 바뀌어도 그대로 둔다.
+        task.note_edited |= task.note != old.note;
+        task.video_edited |= task.video != old.video;
+        if Section::of(&task) == Section::of(old) {
+            game.tasks[t] = task;
+        } else {
+            game.tasks.remove(t);
             game.tasks.push(task);
         }
         Self::arrange(game);
@@ -824,10 +865,20 @@ impl State {
 
     /// 게임을 잠시 쉰다. 숙제와 기록은 그대로 두고 화면과 알림에서만 뺀다.
     pub fn pause_game(&mut self, id: &str) {
-        let Some(index) = self.index(id).filter(|index| !self.data.games[*index].paused) else { return };
+        self.pause_until(id, None);
+    }
+
+    /// `until`이 되면 저절로 돌아온다. 전에 정한 날이 남아 있으면 바로 깨어나므로 없을 때도 지운다.
+    pub fn pause_until(&mut self, id: &str, until: Option<DateTime>) {
+        let Some(index) = self.index(id).filter(|index| !self.data.games[*index].is_paused(self.now)) else { return };
         let game = &mut self.data.games[index];
-        game.paused = true;
-        let text = trf!("'{}' 보관함", "Paused '{}'", game.name);
+        (game.paused, game.paused_until) = (true, until.map(DateTime::date));
+        let text = match until.map(DateTime::ymd) {
+            Some((_, month, day)) => {
+                trf!("'{}' {month}/{day}까지 보관함", "Paused '{}' until {month}/{day}", game.name)
+            }
+            None => trf!("'{}' 보관함", "Paused '{}'", game.name),
+        };
         self.reselect(index);
         self.forget_missing();
         self.push_undo(Undo::Paused(id.into()));
@@ -839,9 +890,18 @@ impl State {
     pub fn resume_game(&mut self, id: &str) {
         let Some(game) = self.paused().find(|game| game.id == id) else { return };
         let text = trf!("'{}' 꺼냄", "Resumed '{}'", game.name);
-        self.update_game(id, |game| game.paused = false);
+        self.update_game(id, |game| (game.paused, game.paused_until) = (false, None));
         self.select(id);
         self.say(text, false);
+    }
+
+    /// 보관한 게임 여럿을 꺼낸다. 쉬지 않는 게임은 그대로 둔다.
+    pub fn resume_games(&mut self, ids: &[Id]) {
+        let resting: Vec<_> = self.paused().map(|game| &game.id).filter(|id| ids.contains(id)).cloned().collect();
+        resting.iter().for_each(|id| self.resume_game(id));
+        if resting.len() > 1 {
+            self.say(trf!("보관한 게임 {}개 꺼냄", "Resumed games: {}", resting.len()), false);
+        }
     }
 
     /// 게임 하나의 알림과 급한 표시를 끄거나 켠다. 목록에는 그대로 있다.
@@ -900,6 +960,7 @@ impl State {
     /// 데이터를 통째로 바꾼다. 위젯 위치는 지금 떠 있는 자리를 그대로 쓴다.
     pub fn reload(&mut self, mut data: AppData) {
         (data.left, data.top) = (self.data.left, self.data.top);
+        self.origin += u64::from(data.sync_base != self.data.sync_base);
         let games = std::mem::replace(&mut data.games, std::mem::take(&mut self.data.games));
         self.data = data;
         self.replace_games(games);
@@ -921,7 +982,7 @@ impl State {
         let games = &self.data.games;
         let exists = |id: &Id| games.iter().any(|game| &game.id == id);
         self.folded_periodic.retain(exists);
-        self.calendar_game.take_if(|id| !games.iter().any(|game| &game.id == id && !game.paused));
+        self.calendar_game.take_if(|id| !games.iter().any(|game| &game.id == id && !game.is_paused(self.now)));
     }
 
     fn replace_games(&mut self, games: Vec<Game>) {
@@ -954,6 +1015,7 @@ pub fn event_order(task: &TaskInfo) -> (u8, i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use homework_core::Weekday;
     use homework_core::time::HOUR;
 
     const NOW: DateTime = DateTime::day(2026, 12, 24).plus(12 * HOUR);
@@ -1315,5 +1377,82 @@ mod tests {
         events.sort_by_key(event_order);
         let order: Vec<_> = events.iter().map(|t| t.task.name.as_str()).collect();
         assert_eq!(order, ["행사", "예정", "지난", "옛날"]);
+    }
+
+    #[test]
+    fn 목표와_요일을_함께_바꿔도_지난_기록을_새로_적지_않는다() {
+        // 화요일에 두 번 한 주간 숙제를 목요일에 고친다. 수요일로 바꾸면 이미 새 주다.
+        let checked = DateTime::day(2026, 12, 22).plus(12 * HOUR);
+        let mut state = state();
+        state.now = checked;
+        state.set_count("보스", 2);
+        state.now = NOW;
+        let on = |day| {
+            move |t: &mut Task| (t.target, t.reset_weekday) = (if day == Some(Weekday::Wednesday) { 5 } else { 4 }, day)
+        };
+        state.update_task("보스", on(Some(Weekday::Wednesday)));
+        let saved = state.task("보스").unwrap().task.clone();
+        assert_eq!((count(&state, "보스"), saved.counted_at, saved.count), (0, Some(checked), 2));
+        // 요일을 되돌리면 이번 주에 한 것이 살아난다.
+        state.update_task("보스", on(None));
+        assert_eq!(count(&state, "보스"), 2);
+        // 횟수를 바꾼 것이 아니므로 기록한 때는 그대로다. 다 채우면 그때 끝낸 것이 된다.
+        state.update_task("보스", |t| t.target = 2);
+        let saved = state.task("보스").unwrap().task;
+        assert_eq!((saved.count, saved.counted_at, saved.done_at), (2, Some(checked), Some(checked)));
+    }
+
+    #[test]
+    fn 직접_고친_노트와_영상을_적어_둔다() {
+        let mut state = state();
+        let flags = |state: &State, id: &str| {
+            let task = state.task(id).unwrap().task;
+            (task.note_edited, task.video_edited)
+        };
+        state.update_task("하나", |t| t.target = 2);
+        assert_eq!(flags(&state, "하나"), (false, false));
+        state.update_task("하나", |t| t.note = Some("메모".into()));
+        assert_eq!(flags(&state, "하나"), (true, false));
+        state.update_task("하나", |t| t.video = Some("https://a.b".into()));
+        // 지운 것도 직접 고친 것이고, 그 뒤로도 잊지 않는다.
+        state.update_task("둘", |t| t.video = Some("https://a.b".into()));
+        state.update_task("둘", |t| (t.video, t.video_edited) = (None, false));
+        state.toggle_importance("하나");
+        assert_eq!((flags(&state, "하나"), flags(&state, "둘")), ((true, true), (false, true)));
+        // 템플릿에서 가져온 것은 템플릿을 따라간다.
+        state.add_task("b", Task { note: Some("공략".into()), ..task("던전", TaskKind::Daily, 1) });
+        let added = state.game("b").unwrap().tasks.iter().find(|t| t.name == "던전").unwrap();
+        assert!(!added.note_edited && !added.video_edited);
+    }
+
+    #[test]
+    fn 정한_날이_되면_저절로_꺼낸다() {
+        let mut state = state();
+        let day = |d| DateTime::day(2026, 12, d);
+        state.pause_until("b", Some(day(26).plus(9 * HOUR)));
+        assert_eq!(toast(&state), "'게임 b' 12/26까지 보관함");
+        assert_eq!(state.game("b").unwrap().resume_at(NOW), Some(day(26)));
+        state.pause_game("a");
+        assert_eq!((state.panel(), state.selected.as_str()), (Panel::Empty, ""));
+        state.now = day(26).plus(-1);
+        state.woken();
+        assert_eq!(state.panel(), Panel::Empty);
+        // 모두 쉬고 있었으면 돌아온 게임을 보여 준다.
+        state.now = day(26);
+        state.woken();
+        assert_eq!((state.panel(), state.selected.as_str(), state.paused().count()), (Panel::Game, "b", 1));
+        // 돌아온 게임을 다시 쉬게 하면 지난 날짜 때문에 바로 깨어나지 않는다.
+        state.pause_game("b");
+        assert!(state.game("b").unwrap().paused_until.is_none() && state.paused().count() == 2);
+        // 꺼내거나 되돌리면 날짜도 지운다.
+        state.resume_game("b");
+        state.pause_until("b", Some(day(30)));
+        state.undo();
+        let game = state.game("b").unwrap();
+        assert!(!game.paused && game.paused_until.is_none() && state.selected == "b");
+        state.pause_until("b", Some(day(30)));
+        state.resume_games(&["a".into(), "b".into()]);
+        assert!(state.paused().count() == 0 && state.data.games.iter().all(|game| game.paused_until.is_none()));
+        assert_eq!(toast(&state), "보관한 게임 2개 꺼냄");
     }
 }

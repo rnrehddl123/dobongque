@@ -5,7 +5,7 @@
 use crate::action::{Action, Menu};
 use crate::calendar::{self, Bar, MAX_LANES, Week};
 use crate::canvas::{Area, Color, Paint};
-use crate::info::{self, GameInfo, Section, TaskInfo, Today};
+use crate::info::{self, Due, GameInfo, Section, TaskInfo, Today};
 use crate::state::{Panel, State, SyncState};
 use crate::strip::Tabs;
 use crate::text::Font;
@@ -1231,10 +1231,15 @@ impl<'a> View<'a> {
         if today.total > 0 {
             right = self.progress_pill(head, right, &format!("{}/{}", today.done, today.total), today.finished);
         }
-        let next = self.games.iter().filter_map(|g| g.deadline).min();
+        let next = self.games.iter().filter_map(|g| Some((g.urgency()?, g.due))).min();
         let detail = match next {
-            Some(at) => {
-                trf!("가장 가까운 초기화까지 {}", "Next reset in {}", info::remaining(at.since(self.state.now)))
+            Some(((_, at), due)) => {
+                let left = info::remaining(at.since(self.state.now));
+                if due == Due::Cutoff {
+                    trf!("가장 가까운 마감까지 {left}", "Next entry cutoff in {left}")
+                } else {
+                    trf!("가장 가까운 초기화까지 {left}", "Next reset in {left}")
+                }
             }
             None => info::long_day(self.state.now),
         };
@@ -1249,7 +1254,7 @@ impl<'a> View<'a> {
             .map(|g| (g, g.tasks.iter().filter(|t| state.shows_today(t)).collect::<Vec<_>>()))
             .filter(|(_, tasks)| !tasks.is_empty())
             .collect();
-        groups.sort_by_key(|(_, tasks)| tasks.iter().map(|t| t.next).min());
+        groups.sort_by_key(|(_, tasks)| tasks.iter().map(|t| (t.is_closed(), t.due())).min());
         let gap = self.ui.px(4.0);
         if groups.is_empty() {
             let text = if today.finished {
@@ -1307,7 +1312,7 @@ impl<'a> View<'a> {
         let icon = Area::new(area.x + self.ui.px(6.0), area.y, side, area.h).center(side, side);
         self.ui.game_icon(icon, 4.5, 9.0, info.game);
         let x = icon.right() + self.ui.px(1.0);
-        let left = info.deadline.map(|at| info::remaining(at.since(self.state.now))).unwrap_or_default();
+        let left = info.deadline_text();
         let color = if info.is_urgent() { theme::urgent() } else { theme::sub() };
         let rest = Area { x, w: area.right() - x, ..area };
         self.section_with(rest, (&info.game.name, theme::text()), (&left, color), 19.0);

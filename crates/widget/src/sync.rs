@@ -2,10 +2,12 @@
 //!
 //! 위젯은 항상 로컬 파일로 동작한다. 연결이 끊겨도 쓸 수 있고, 다시 연결되면 그동안의 변경을 합친다.
 
-use homework_core::AppData;
 use homework_core::client::{Failure, FailureKind, SyncClient, SyncSettings, login};
+use homework_core::ids::new_id;
+use homework_core::sync::{PriorSync, SyncResult};
 use homework_core::templates::Templates;
 use homework_core::version::Version;
+use homework_core::{AppData, Game, SyncCheckpoint};
 use std::convert::Infallible;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -20,11 +22,19 @@ const LOOK: Duration = Duration::from_secs(60 * 60);
 #[derive(Debug)]
 pub enum News {
     Syncing,
-    /// `version`일 때 보낸 데이터를 서버와 합친 결과. 그 뒤에 로컬이 바뀌었으면 버린다.
+    /// `version`일 때 보낸 게임(`sent`)을 서버와 합친 결과. 그 뒤에 로컬이 바뀌었으면 그 편집을 이 위에 얹는다.
     Synced {
         version: u64,
+        sent: Vec<Game>,
         data: Box<AppData>,
         changed: bool,
+    },
+    /// 파일의 숙제가 로그인한 계정(`account`)의 것이 아니라서 아무것도 보내지 않고 연결을 끝냈다.
+    WrongAccount {
+        account: String,
+        /// 로그인한 계정에 아직 게임이 없는지
+        is_new: bool,
+        templates: Option<Box<Templates>>,
     },
     /// 관리자가 템플릿을 고쳤다.
     Templates(Box<Templates>),
@@ -55,6 +65,44 @@ pub struct Login {
 struct Job {
     version: u64,
     data: AppData,
+}
+
+/// 서버에 보낸 요청. 답을 받지 못했으면 서버가 저장했는지 모르므로, 정해질 때까지 기억한다.
+struct Attempt {
+    id: String,
+    basis: Option<SyncCheckpoint>,
+    games: Vec<Game>,
+    /// 이 요청에 붙인, 그보다 먼저 답을 받지 못한 요청
+    prior: Option<PriorSync>,
+    /// 서버가 저장했다는 답을 받았다. 다시 보내지는 않지만, 그 답을 보기 전에 만든 데이터에는 기준점이 된다.
+    stored: bool,
+}
+
+/// 연결하는 동안 서버에 대해 알게 된 것.
+#[derive(Default)]
+struct Known {
+    /// 이 토큰이 속한 계정
+    account: String,
+    /// 마지막으로 보낸 요청
+    last: Option<Attempt>,
+    /// 받아 둔 템플릿의 버전
+    templates: String,
+    /// 새 위젯이 있는지 본 때
+    looked: Option<Instant>,
+}
+
+/// 맞추기를 그만둔 이유.
+enum Stop {
+    Failed(Failure),
+    /// 보내기 전에 새 데이터가 왔거나 닫혔다.
+    Outdated,
+    WrongAccount(Box<News>),
+}
+
+impl From<Failure> for Stop {
+    fn from(failure: Failure) -> Self {
+        Self::Failed(failure)
+    }
 }
 
 #[derive(Default)]
@@ -120,23 +168,33 @@ impl Shared {
         Ok(inbox.job.take())
     }
 
+    /// 새 일감이 왔거나 닫혔으면 지금 것은 보낼 필요가 없다.
+    fn is_outdated(&self) -> bool {
+        let inbox = self.inbox();
+        inbox.job.is_some() || inbox.closed
+    }
+
     fn work(&self, report: impl Fn(News)) {
         // 받아 둔 템플릿과 버전이 같아도 처음에는 다시 받는다. 이전 위젯이 저장한 것에는 그 위젯이 모르던 항목이 빠져 있다.
-        let mut known = String::new();
-        let (mut retry, mut looked) = (FIRST_RETRY, None);
+        let (mut retry, mut known) = (FIRST_RETRY, Known::default());
         let Ok(Some(mut job)) = self.next(Duration::MAX) else { return };
         loop {
-            let Err(failure) = self.keep(&mut job, &mut known, &mut looked, &mut retry, &report);
-            let pause = match failure.kind {
+            let Err(stop) = self.keep(&mut job, &mut known, &mut retry, &report);
+            let pause = match stop {
+                Stop::WrongAccount(news) => return report(*news),
+                Stop::Outdated => Duration::ZERO,
                 // 새 데이터가 왔거나 닫혔다.
-                FailureKind::Cancelled => Duration::ZERO,
-                FailureKind::Unauthorized => return report(News::Failed(failure)),
-                kind => {
+                Stop::Failed(failure) if failure.kind == FailureKind::Cancelled => Duration::ZERO,
+                Stop::Failed(failure) if failure.kind == FailureKind::Unauthorized => {
+                    return report(News::Failed(failure));
+                }
+                Stop::Failed(failure) => {
+                    let kind = failure.kind;
                     report(News::Failed(failure));
                     let pause = retry;
                     retry = (retry * 2).min(LAST_RETRY);
                     // 데이터의 형식이 맞지 않는 것은 이 위젯이 오래된 탓일 수 있다. 맞추지 못해도 새 위젯은 알린다.
-                    let interrupted = kind == FailureKind::Rejected && self.look(&mut looked, &report).is_err();
+                    let interrupted = kind == FailureKind::Rejected && self.look(&mut known.looked, &report).is_err();
                     if interrupted { Duration::ZERO } else { pause }
                 }
             };
@@ -151,37 +209,104 @@ impl Shared {
     fn keep(
         &self,
         job: &mut Job,
-        known: &mut String,
-        looked: &mut Option<Instant>,
+        known: &mut Known,
         retry: &mut Duration,
         report: &impl Fn(News),
-    ) -> Result<Infallible, Failure> {
+    ) -> Result<Infallible, Stop> {
         loop {
             report(News::Syncing);
-            let result = self.client.sync(&job.data)?;
+            self.check_account(&job.data, known)?;
+            let result = self.post(&job.data, known)?;
             *retry = FIRST_RETRY;
-            // 화면이 이 결과를 받아들이면 다음에 보낼 것과 같다. 받아들이지 않으면 새 데이터를 보내온다.
-            job.data = result.data;
+            if let Some(base) = &result.data.sync_base {
+                known.account.clone_from(&base.server_id);
+            }
+            // 화면이 이 결과를 받아들이면 다음에 보낼 것과 같다. 그 사이 고친 것이 있으면 새 데이터를 보내온다.
+            let sent = std::mem::replace(&mut job.data, result.data).games;
             let data = Box::new(job.data.clone());
-            report(News::Synced { version: job.version, data, changed: result.changed });
-            if let Some(version) = result.templates.filter(|version| version != known) {
+            report(News::Synced { version: job.version, sent, data, changed: result.changed });
+            if let Some(version) = result.templates.filter(|version| *version != known.templates) {
                 match self.client.templates(&version) {
                     Ok(templates) => report(News::Templates(Box::new(templates))),
                     // 이 위젯이 읽을 수 없는 템플릿이면 받아 둔 것을 쓴다. 숙제는 계속 맞춘다.
                     Err(failure) if failure.kind == FailureKind::Rejected => {}
-                    Err(failure) => return Err(failure),
+                    Err(failure) => return Err(failure.into()),
                 }
-                *known = version;
+                known.templates = version;
             }
             loop {
-                self.look(looked, report)?;
-                if self.client.wait_for_change(result.revision, known)? {
+                self.look(&mut known.looked, report)?;
+                if self.client.wait_for_change(result.revision, &known.templates)? {
                     break;
                 }
             }
         }
     }
 
+    /// 데이터가 로그인한 계정의 것인지 보내기 전에 확인한다. 백업을 되돌렸으면 다른 계정의 숙제일 수 있다.
+    /// 어느 계정에도 맞춘 적이 없는 데이터는 그대로 보낸다.
+    fn check_account(&self, data: &AppData, known: &mut Known) -> Result<(), Stop> {
+        let Some(base) = data.sync_base.as_ref().filter(|base| base.server_id != known.account) else {
+            return Ok(());
+        };
+        let snapshot = self.client.snapshot()?;
+        if snapshot.server_id == base.server_id {
+            known.account = snapshot.server_id;
+            return Ok(());
+        }
+        let templates = snapshot.templates.and_then(|version| self.client.templates(&version).ok()).map(Box::new);
+        let is_new = snapshot.games.is_empty();
+        Err(Stop::WrongAccount(Box::new(News::WrongAccount { account: snapshot.server_id, is_new, templates })))
+    }
+
+    /// 로컬의 게임을 보낸다. 직전 요청의 답을 받지 못했으면 그것을 함께 알려, 서버가 이미 저장한 이 기기의 값을
+    /// 다른 기기의 편집으로 보지 않게 한다.
+    fn post(&self, data: &AppData, known: &mut Known) -> Result<SyncResult, Stop> {
+        loop {
+            // 시작하지도 않은 요청을 답을 잃은 요청으로 적지 않게 한다.
+            if self.is_outdated() {
+                return Err(Stop::Outdated);
+            }
+            // 기준점이 바뀌었으면 그 요청의 결과를 이미 받아들인 데이터다.
+            let last = known.last.take().filter(|last| last.basis == data.sync_base);
+            let (attempt, is_old) = match last {
+                // 똑같은 것을 다시 보낸다. 서버가 저장했으면 같은 식별자로 알아본다.
+                Some(last) if !last.stored && last.games == data.games => (last, false),
+                // 답을 받지 못한 요청이 둘이면 어느 것까지 저장됐는지 하나로는 말할 수 없다. 앞의 것부터 다시 보내 정한다.
+                Some(last) if last.prior.is_some() => (last, true),
+                last => {
+                    let prior = last.map(|last| PriorSync { request_id: last.id, games: last.games });
+                    let (basis, games) = (data.sync_base.clone(), data.games.clone());
+                    (Attempt { id: new_id(), basis, games, prior, stored: false }, false)
+                }
+            };
+            let old = is_old.then(|| AppData { games: attempt.games.clone(), ..data.clone() });
+            let result =
+                self.client.sync_with(old.as_ref().unwrap_or(data), Some(attempt.id.clone()), attempt.prior.clone());
+            match result {
+                Ok(result) => {
+                    // 기준점이 그대로면 그 요청은 서버를 바꾸지 않았으므로 기억할 것이 없다.
+                    let moved = result.data.sync_base != attempt.basis;
+                    known.last = moved.then_some(Attempt { prior: None, stored: true, ..attempt });
+                    if !is_old {
+                        return Ok(result);
+                    }
+                }
+                Err(failure) => {
+                    let refused = matches!(failure.kind, FailureKind::Rejected | FailureKind::Throttled);
+                    known.last = match attempt.prior {
+                        // 서버가 받지 않은 요청이다. 모르는 것은 여전히 그 앞의 요청이다.
+                        Some(prior) if refused => {
+                            Some(Attempt { id: prior.request_id, games: prior.games, prior: None, ..attempt })
+                        }
+                        None if refused => None,
+                        prior => Some(Attempt { prior, ..attempt }),
+                    };
+                    return Err(failure.into());
+                }
+            }
+        }
+    }
     /// 볼 때가 되었으면 서버에 있는 위젯의 버전을 알린다. 알아내지 못해도 숙제는 계속 맞춘다.
     fn look(&self, looked: &mut Option<Instant>, report: &impl Fn(News)) -> Result<(), Failure> {
         if looked.is_some_and(|at| at.elapsed() < LOOK) {
@@ -310,7 +435,7 @@ mod tests {
         assert!(server.expect("POST /api/sync ").contains("처음"));
         server.snapshot(5, "처음");
         // 기준점이 생겼으므로 게임이 같아도 저장할 것이 있다.
-        let News::Synced { version: 1, changed: true, data: synced } = heard(&news) else { panic!() };
+        let News::Synced { version: 1, changed: true, data: synced, .. } = heard(&news) else { panic!() };
         assert!(synced.sync_base.is_some());
         // 연결하면 새 위젯이 있는지 한 번 묻는다. 그 뒤에는 한 시간에 한 번이다.
         server.expect("GET /api/widget ");
@@ -488,5 +613,152 @@ mod tests {
         let begun = Instant::now();
         drop(link);
         assert!(news.recv().is_err() && begun.elapsed() < FIRST_RETRY);
+    }
+
+    /// `server`와 `basis`까지 맞춘 뒤에 이름을 `name`으로 바꾼 데이터.
+    fn based(server: &str, basis: &str, name: &str) -> AppData {
+        let base = SyncCheckpoint { server_id: server.into(), games: data(basis).games };
+        AppData { sync_base: Some(base), ..data(name) }
+    }
+
+    /// 요청의 식별자와, 함께 알린 직전 요청의 식별자.
+    fn ids(body: &str) -> (String, Option<String>) {
+        let id = |text: &str| {
+            let rest = text.split("\"requestid\":\"").nth(1).unwrap();
+            rest.split('"').next().unwrap().to_owned()
+        };
+        let body = body.to_lowercase();
+        (id(&body), body.split_once("\"prior\":").map(|(_, prior)| id(prior)))
+    }
+
+    #[test]
+    fn 다른_계정의_숙제는_보내지_않는다() {
+        for (games, empty) in [(r#"[{"Id":"g","Name":"서버"}]"#, false), ("[]", true)] {
+            let server = Fake::new();
+            let (report, news) = channel();
+            let link = Link::open(&server.url, "token", move |event| report.send(event).unwrap_or(())).unwrap();
+            link.send(1, based("old", "처음", "처음"));
+            assert!(matches!(heard(&news), News::Syncing));
+            assert_eq!(server.expect("GET /api/sync "), "");
+            server.reply(200, &format!(r#"{{"serverId":"s","revision":5,"periods":true,"games":{games}}}"#));
+            let News::WrongAccount { account, is_new, templates } = heard(&news) else { panic!() };
+            assert!(account == "s" && is_new == empty && templates.is_none());
+            // 스스로 끝나고, 그 뒤에 준 데이터도 보내지 않는다.
+            assert!(news.recv().is_err());
+            link.send(2, based("old", "처음", "로컬"));
+            assert!(server.asked.recv_timeout(Duration::from_millis(100)).is_err());
+        }
+    }
+
+    #[test]
+    fn 계정은_한_번만_확인하고_백업을_되돌리면_다시_본다() {
+        let server = Fake::new();
+        let (report, news) = channel();
+        let link = Link::open(&server.url, "token", move |event| report.send(event).unwrap_or(())).unwrap();
+        link.send(1, based("s", "처음", "처음"));
+        assert!(matches!(heard(&news), News::Syncing));
+        server.expect("GET /api/sync ");
+        server.snapshot(5, "처음");
+        server.expect("POST /api/sync ");
+        server.reply(500, "");
+        assert!(matches!(heard(&news), News::Failed(_)));
+        link.send(2, based("s", "처음", "로컬"));
+        assert!(matches!(heard(&news), News::Syncing));
+        server.expect("POST /api/sync ");
+        server.reply(500, "");
+        assert!(matches!(heard(&news), News::Failed(_)));
+        link.send(3, based("old", "처음", "로컬"));
+        assert!(matches!(heard(&news), News::Syncing));
+        server.expect("GET /api/sync ");
+        server.snapshot(5, "처음");
+        assert!(matches!(heard(&news), News::WrongAccount { .. }));
+    }
+
+    #[test]
+    fn 답을_받지_못한_요청을_다음_요청에_알린다() {
+        let server = Fake::new();
+        let (report, news) = channel();
+        let link = Link::open(&server.url, "token", move |event| report.send(event).unwrap_or(())).unwrap();
+        link.send(1, based("s", "처음", "하나"));
+        heard(&news);
+        server.expect("GET /api/sync ");
+        server.snapshot(5, "처음");
+        let first = server.expect("POST /api/sync ");
+        assert_eq!(ids(&first).1, None);
+        // 답을 기다리는 사이 또 고쳤다. 서버가 저장했는지는 모른다.
+        link.send(2, based("s", "처음", "둘"));
+        assert!(matches!(heard(&news), News::Syncing));
+        server.snapshot(6, "하나");
+        let second = server.expect("POST /api/sync ");
+        assert_eq!(ids(&second).1, Some(ids(&first).0));
+        assert!(second.to_lowercase().split_once("\"prior\":").unwrap().1.contains("하나"));
+        server.reply(500, "");
+        assert!(matches!(heard(&news), News::Failed(_)));
+        // 똑같은 것은 같은 식별자로 다시 보낸다.
+        link.send(2, based("s", "처음", "둘"));
+        assert!(matches!(heard(&news), News::Syncing));
+        assert_eq!(server.expect("POST /api/sync "), second);
+        server.reply(500, "");
+        assert!(matches!(heard(&news), News::Failed(_)));
+        // 모르는 요청이 둘이 되지 않게, 새로 고친 것보다 먼저 보내 정한다.
+        link.send(3, based("s", "처음", "셋"));
+        assert!(matches!(heard(&news), News::Syncing));
+        assert_eq!(server.expect("POST /api/sync "), second);
+        server.snapshot(7, "둘");
+        let third = server.expect("POST /api/sync ");
+        assert!(third.contains("셋") && ids(&third).1 == Some(ids(&second).0) && ids(&third).0 != ids(&second).0);
+        server.snapshot(8, "셋");
+        let News::Synced { version: 3, sent, data: synced, .. } = heard(&news) else { panic!() };
+        assert_eq!((sent, synced.games[0].name.as_str()), (data("셋").games, "셋"));
+    }
+
+    #[test]
+    fn 받지_않은_요청은_저장됐을_수_있는_것으로_보지_않는다() {
+        let server = Fake::new();
+        let (report, news) = channel();
+        let link = Link::open(&server.url, "token", move |event| report.send(event).unwrap_or(())).unwrap();
+        link.send(1, data("하나"));
+        heard(&news);
+        let first = server.expect("POST /api/sync ");
+        server.reply(500, "");
+        assert!(matches!(heard(&news), News::Failed(_)));
+        link.send(2, data("둘"));
+        heard(&news);
+        server.expect("POST /api/sync ");
+        server.reply(429, "{}");
+        assert!(matches!(heard(&news), News::Failed(_)));
+        link.send(3, data("셋"));
+        heard(&news);
+        let third = server.expect("POST /api/sync ");
+        assert!(third.contains("셋") && ids(&third).1 == Some(ids(&first).0));
+    }
+
+    #[test]
+    fn 답을_보기_전에_만든_데이터에도_직전_요청을_알린다() {
+        let server = Fake::new();
+        let (report, news) = channel();
+        let link = Link::open(&server.url, "token", move |event| report.send(event).unwrap_or(())).unwrap();
+        link.send(1, data("하나"));
+        heard(&news);
+        let first = server.expect("POST /api/sync ");
+        server.snapshot(5, "하나");
+        assert!(matches!(heard(&news), News::Synced { version: 1, .. }));
+        server.expect("GET /api/widget ");
+        server.reply(404, "{}");
+        server.expect("GET /api/sync?wait=5 ");
+        // 화면이 답을 받아들이기 전의 기준점 그대로다.
+        link.send(2, data("둘"));
+        heard(&news);
+        server.reply(204, "");
+        let second = server.expect("POST /api/sync ");
+        assert_eq!(ids(&second).1, Some(ids(&first).0));
+        server.snapshot(6, "둘");
+        assert!(matches!(heard(&news), News::Synced { version: 2, .. }));
+        server.expect("GET /api/sync?wait=6 ");
+        // 답을 받아들인 데이터에는 알릴 것이 없다.
+        link.send(3, based("s", "둘", "셋"));
+        heard(&news);
+        server.reply(204, "");
+        assert_eq!(ids(&server.expect("POST /api/sync ")).1, None);
     }
 }

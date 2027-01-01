@@ -18,6 +18,14 @@ pub struct TaskPreset {
     pub is_optional: bool,
     pub reset_time_override: Option<String>,
     pub biweekly_anchor: Option<DateTime>,
+    /// `Task::reset_weekday`와 `Task::reset_day`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_weekday: Option<Weekday>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_day: Option<i32>,
+    /// `Task::cutoff_minutes`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutoff_minutes: Option<i32>,
     pub target: i32,
     /// 전에 쓰던 이름. 이 이름으로 이미 가져간 숙제도 같은 것으로 본다.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -135,7 +143,7 @@ impl GamePreset {
 }
 
 impl TaskPreset {
-    fn is_called(&self, name: &str) -> bool {
+    pub(crate) fn is_called(&self, name: &str) -> bool {
         self.name == name || self.former_names.iter().any(|former| former == name)
     }
 
@@ -157,6 +165,9 @@ impl TaskPreset {
             target: self.target,
             reset_time_override: self.reset_time_override.clone(),
             biweekly_anchor: self.biweekly_anchor,
+            reset_weekday: self.reset_weekday,
+            reset_day: self.reset_day,
+            cutoff_minutes: self.cutoff_minutes,
             source_key: self.source_key.clone(),
             start_date: self.start_date,
             end_date: self.end_date,
@@ -194,6 +205,9 @@ fn task(name: &str, kind: TaskKind) -> TaskPreset {
         is_optional: false,
         reset_time_override: None,
         biweekly_anchor: None,
+        reset_weekday: None,
+        reset_day: None,
+        cutoff_minutes: None,
         target: 1,
         former_names: vec![],
         added_at: None,

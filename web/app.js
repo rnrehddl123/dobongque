@@ -1,6 +1,7 @@
 'use strict';
 
-// 도봉퀘 웹 화면. 초기화 계산은 모두 서버가 하고, 여기서는 받은 상태를 그리고 누른 것을 서버에 보낸다.
+// 도봉퀘 웹 화면. 초기화 계산은 서버가 하고, 여기서는 받은 상태를 그리고 누른 것을 서버에 보낸다.
+// 저장하기 전에 보여 주는 숙제 창의 "다음 초기화"(nextReset)만 여기서 계산한다.
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, text) => {
@@ -130,22 +131,6 @@ const SERVER_TEXTS = [
     "Couldn't find the chosen events in the game."],
   ["관리자가 적은 코드가 아닙니다. 입력값은 '{}'입니다.",
     "'{}' wasn't added by an admin."],
-  ["목록 대신 {} 응답을 받았습니다.",
-    "Got a {} response instead of the list."],
-  ["제때 답하지 않았습니다.",
-    "It didn't answer in time."],
-  ["주소를 인터넷에서 찾을 수 없습니다.",
-    "Its address couldn't be found on the internet."],
-  ["목록이 너무 큽니다.",
-    "The list is too large."],
-  ["연결할 수 없습니다. {}",
-    "Couldn't connect. {}"],
-  ["목록의 형식이 다릅니다.",
-    "The list isn't in the expected format."],
-  ["JSON 형식을 확인하세요.",
-    "Check the JSON format."],
-  ["잘못되었거나 중복된 항목입니다. '{}'. 쓸 수 있는 항목은 {}입니다.",
-    "'{}' is unknown or repeated. Allowed fields: {}."],
   ["요청 크기나 형식을 확인하세요.",
     "Check the size or format of the request."],
   ["같은 주소에서 요청해 주세요.",
@@ -186,6 +171,22 @@ const SERVER_TEXTS = [
     "Choose where to send alerts first."],
   ["조금 전에 보냈습니다. 10초 뒤에 다시 시도하세요.",
     "One was just sent. Try again in 10 seconds."],
+  ["목록 대신 {} 응답을 받았습니다.",
+    "Got a {} response instead of the list."],
+  ["제때 답하지 않았습니다.",
+    "It didn't answer in time."],
+  ["주소를 인터넷에서 찾을 수 없습니다.",
+    "Its address couldn't be found on the internet."],
+  ["목록이 너무 큽니다.",
+    "The list is too large."],
+  ["연결할 수 없습니다. {}",
+    "Couldn't connect. {}"],
+  ["목록의 형식이 다릅니다.",
+    "The list isn't in the expected format."],
+  ["JSON 형식을 확인하세요.",
+    "Check the JSON format."],
+  ["잘못되었거나 중복된 항목입니다. '{}'. 쓸 수 있는 항목은 {}입니다.",
+    "'{}' is unknown or repeated. Allowed fields: {}."],
   ["게임 이름이 필요합니다.",
     "A game name is required."],
   ["게임 초기화 시각은 00:00~23:59로 입력하세요.",
@@ -196,6 +197,10 @@ const SERVER_TEXTS = [
     "The target count must be 1 or more."],
   ["숙제 초기화 시각은 00:00~23:59로 입력하세요.",
     "Enter the task's reset time from 00:00 to 23:59."],
+  ["월간 초기화 날짜는 1~31로 입력하세요.",
+    "Enter the monthly reset date from 1 to 31."],
+  ["입장 마감은 초기화 {}~{}분 전으로 입력하세요.",
+    "Enter the entry cutoff as {} to {} minutes before the reset."],
   ["종료 시각은 00:00~23:59로 입력하세요.",
     "Enter the end time from 00:00 to 23:59."],
   ["일정 키는 1~200자로 입력하세요.",
@@ -228,6 +233,16 @@ const SERVER_TEXTS = [
     "Enter a count from 0 to {}."],
   ["이 게임에 같은 키 '{}'의 숙제가 이미 있습니다.",
     "This game already has a task with the key '{}'."],
+  ["키 '{}'가 일정이 아닌 숙제 '{}'에 남아 있습니다. 그 숙제의 키를 지우거나 시즌으로 바꾼 뒤 넣으세요.",
+    "The key '{}' is still on '{}', which isn't an event. Clear that task's key or make it seasonal first."],
+  ["되살릴 목록에 '{}' 숙제가 두 번 있습니다.",
+    "'{}' appears twice in the list to restore."],
+  ["되살릴 숙제 ID가 비어 있습니다.",
+    "The task ID to restore is missing."],
+  ["돌아오는 날은 내일 이후로 입력하세요.",
+    "Enter a return date starting from tomorrow."],
+  ["숙제 데이터가 너무 커서 동기화할 수 없어요. 오래된 일정이나 긴 노트를 정리하세요.",
+    "Your task data is too large to sync. Try removing old events or long notes."],
   ["행동력은 0부터, 최대는 1부터 {}까지 입력하세요.",
     "Stamina must be from 0 and the maximum from 1, both up to {}."],
   ["행동력 1이 차는 시간은 1초부터 24시간까지 입력하세요.",
@@ -418,10 +433,17 @@ function report(error) {
 
 // 누르는 즉시 화면에 반영하고 서버에는 뒤따라 보낸다. 보내는 동안 더 누르면 마지막 값만 이어서 보내므로
 // 느린 연결에서 빠르게 눌러도 빠지는 횟수가 없다.
-// from은 서버가 마지막으로 알려 준 횟수이고, sent는 보냈지만 저장됐는지 아직 모르는 { count, revision } 목록이다.
+// from은 서버가 마지막으로 알려 준 횟수이고, sent는 보냈지만 저장됐는지 아직 모르는 { count, revision, id } 목록이다.
+// id는 요청마다 붙이는 이름이다. 서버는 마지막으로 저장한 요청의 id를 lastRequestId로 알려 주고, 같은 id를 다시 받으면 한 번만 저장한다.
 const pending = new Map(); // 숙제 ID → { count, until, account, from, sent }
 let flushing = null;
 let sending = null; // 지금 답을 기다리는 숙제 ID
+
+// 공유기 안의 HTTP 주소에는 randomUUID가 없다.
+const newRequestId = () => crypto.randomUUID?.() ?? [...crypto.getRandomValues(new Uint32Array(4))].join('-');
+
+// 서버에 있는 횟수를 이 요청이 저장했는지. 횟수만 같으면 다른 기기가 적은 것일 수 있다. id가 없는 것은 이전 버전이 남긴 것이다.
+const storedBy = ({ id, count }, { saved, task }) => count === saved && (!id || id === task.lastRequestId);
 
 // 보내기 전에 페이지를 닫거나 휴대폰이 탭을 정리해도 다음에 열 때 이어서 보낸다. 이름은 적지 않고 ID와 횟수만 남긴다.
 // 탭마다 따로 지울 수 있게 숙제 하나에 한 칸을 쓴다.
@@ -457,7 +479,7 @@ function reconcile() {
     const entry = taskIndex.get(id);
     // 같은 아이디를 지웠다가 다시 만든 경우도 다른 계정이다. 연결이 끊긴 사이 초기화됐다면 지난 주기의 기록이므로 새 주기에 넣지 않는다.
     if (wish.account !== state.accountId || !entry || now() >= wish.until || resetAt(entry.task) !== wish.until) { forget(id); continue; }
-    const { saved } = entry, mine = wish.sent.some((sent) => sent.count === saved);
+    const { saved } = entry, mine = wish.sent.some((sent) => storedBy(sent, entry));
     // 답이 끊겼을 뿐 저장된 값이면 이 탭의 기록이다. 아직 보내는 중이면 답을 보고 정한다.
     if (saved !== wish.from && mine && sending === id && saved !== wish.count) continue;
     if (saved !== wish.from && (saved === wish.count || !mine)) {
@@ -547,21 +569,25 @@ async function drain() {
     const [id, wish] = pending.entries().next().value;
     const settle = () => { if (pending.get(id) === wish) forget(id); }; // 그 사이 더 눌렀으면 남겨 둔다
     const asked = state.revision, mine = session;
-    const isThis = (sent) => sent.count === wish.count && sent.revision === asked;
-    const again = wish.sent.some(isThis); // 답을 받지 못해 똑같이 다시 보낸다
+    // 답을 받지 못했으면 같은 id로 다시 보낸다. 이미 저장됐어도 서버가 같은 요청으로 안다.
+    const again = wish.sent.find((sent) => sent.count === wish.count && sent.revision === asked);
+    const sent = again ?? { count: wish.count, revision: asked, id: newRequestId() };
     if (!again) {
-      wish.sent = [...wish.sent, { count: wish.count, revision: asked }];
+      wish.sent = [...wish.sent, sent];
       remember(id, wish);
     }
     try {
       // 요청이 서버에 도착할 때 초기화가 지났다면 이전 버전으로는 저장할 수 없다.
       sending = id;
-      const next = await api(`/api/tasks/${encodeURIComponent(id)}/count`, { count: wish.count }, 'POST', asked)
+      const next = await api(`/api/tasks/${encodeURIComponent(id)}/count`, { count: wish.count, requestId: sent.id }, 'POST', asked)
         .finally(() => { sending = null; });
       if (mine !== session) return;
       settle();
       const newer = pending.get(id);
-      if (newer) remember(id, { ...newer, from: wish.count, sent: [] }); // 이어서 보낼 것은 방금 저장한 값에서 시작한다
+      if (newer) {
+        const savedTask = next.games.flatMap((game) => game.tasks).find((task) => task.id === id);
+        if (savedTask?.lastRequestId === sent.id) remember(id, { ...newer, from: wish.count, sent: [] });
+      }
       apply(next, asked);
     } catch (error) {
       if (mine !== session) return;
@@ -569,7 +595,7 @@ async function drain() {
       if (error instanceof Conflict) {
         // 처음 보낸 것이 거절됐으면 저장된 적이 없다. 서버의 값이 같더라도 다른 기기가 적은 것이다.
         const kept = pending.get(id);
-        if (kept && !again) remember(id, Object.assign(kept, { sent: kept.sent.filter((sent) => !isThis(sent)) }));
+        if (kept && !again) remember(id, Object.assign(kept, { sent: kept.sent.filter((item) => item !== sent) }));
         try {
           await load('/api/state'); // 이 사이 주기가 바뀌거나 지운 숙제는 apply에서 제외한다.
           continue;
@@ -837,17 +863,14 @@ const progressCache = new WeakMap();
 function progressOf(game) {
   if (!progressCache.has(game)) {
     const tasks = [];
-    let rest = 0, first = Infinity, soon = false;
+    let rest = 0, soon = false;
     for (const task of game.tasks) {
       if (endingSoon(task)) soon = true;
       if (task.optional || !task.dueToday) continue;
       tasks.push(task);
-      if (!task.done) {
-        rest++;
-        first = Math.min(first, resetAt(task));
-      }
+      if (!task.done) rest++;
     }
-    progressCache.set(game, { tasks, rest, first, soon });
+    progressCache.set(game, { tasks, rest, soon });
   }
   return progressCache.get(game);
 }
@@ -856,6 +879,12 @@ const todayRest = (game) => progressOf(game).rest;
 // 주간·월간까지 포함해 안 한 중요 숙제 수
 const allRest = (game) => game.total - game.done;
 const left = (task) => (task.nextReset ? Date.parse(task.nextReset) - now() : Infinity);
+
+// 초기화보다 먼저 입장이 막히는 숙제. 상태를 받은 뒤에 마감이 지났을 수 있으므로 지금 시각과도 견준다. 이미 한 숙제인지는 보지 않는다.
+const closesAt = (task) => (task.deadline ? Date.parse(task.deadline) : Infinity);
+const closed = (task) => Boolean(task.pastCutoff) || closesAt(task) <= now();
+// 늦어도 언제까지 해야 하는지. 입장이 마감됐으면 더 할 수 없으므로 재촉하지 않는다 (homework_core의 progress와 같은 규칙).
+const dueAt = (task) => (closed(task) ? Infinity : Math.min(closesAt(task), resetAt(task)));
 
 // 일주일 안에 끝나는데 아직 안 한 시즌 숙제 (판정은 서버가 한다). 마지막 날에는 "오늘까지"라고 따로 적으므로 D-day를 비운다.
 const endingSoon = (task) => Boolean(task.endingSoon) && !task.done;
@@ -870,9 +899,9 @@ const wrongPeriod = (task) => Boolean(task.reversed) && !ended(task);
 const WRONG_PERIOD = tr('기간 확인', 'Check dates');
 
 // 목록에 적는 남은 시간. 하루 넘게 남았으면 날수만 적는다: "3일". 시즌 숙제는 같은 줄의 "D-3"과 날수가 어긋나지 않게 한다.
-function briefLeft(task) {
-  const days = Math.floor(wholeMinutes(left(task)) / 1440);
-  return days === 0 || task.dueToday ? remaining(left(task)) : `${task.daysLeft ?? days}${tr('일', 'd')}`;
+function briefLeft(task, rest = left(task)) {
+  const days = Math.floor(wholeMinutes(rest) / 1440);
+  return days === 0 || task.dueToday ? remaining(rest) : `${task.daysLeft ?? days}${tr('일', 'd')}`;
 }
 
 function metaText(task, done = task.done) {
@@ -882,6 +911,11 @@ function metaText(task, done = task.done) {
   const time = briefLeft(task);
   if (upcoming(task)) return tr(`${time} 뒤 시작`, `Starts in ${time}`);
   if (done) return isSeason(task) ? tr(`${time} 뒤 종료`, `Ends in ${time}`) : tr(`${time} 뒤 초기화`, `Resets in ${time}`);
+  if (closed(task)) return tr(`입장 마감 · ${time} 뒤 초기화`, `Entry closed · resets in ${time}`);
+  if (task.deadline) {
+    const rest = briefLeft(task, closesAt(task) - now());
+    return tr(`마감 ${rest} 남음`, `Closes in ${rest}`);
+  }
   // 남은 날은 같은 줄의 "D-5"에 있으므로 끝나는 때를 적는다. 서버가 준 시각은 한국 시각 문자열이다.
   if (dday(task)) return tr(`${shortDay(task.nextReset)} ${task.nextReset.slice(11, 16)} 종료`,
     `Ends ${shortDay(task.nextReset)} ${task.nextReset.slice(11, 16)}`);
@@ -889,12 +923,11 @@ function metaText(task, done = task.done) {
   return tr(`${today}${time} 남음`, `${today}${time} left`);
 }
 
-// 오늘 할 안 한 중요 숙제 중 가장 빨리 초기화되는 것까지 남은 시간
-function deadline(game) {
-  return progressOf(game).first - now();
-}
+// 오늘 할 안 한 중요 숙제 가운데 가장 이른 기한과 그때까지 남은 시간. 입장 마감이 있으면 초기화가 아니라 마감이다.
+const firstDue = (game) => Math.min(...todays(game).filter((task) => !task.done).map(dueAt));
+const deadline = (game) => firstDue(game) - now();
 
-// 세 시간 안에 초기화된다. 알림을 꺼 둔 게임은 재촉하지 않는다.
+// 기한이 세 시간도 안 남았다. 알림을 꺼 둔 게임은 재촉하지 않는다.
 const hurried = (game) => !game.muted && deadline(game) < 3 * HOUR;
 
 // 잠시 쉬는 게임은 보관함에만 있고 화면과 집계에서 빠진다. 순서를 바꾸거나 템플릿과 견줄 때만 모든 게임을 본다.
@@ -934,7 +967,7 @@ function currentGame() {
   // 처음 자동으로 고른 게임도 마지막 숙제를 체크한 순간 다른 게임으로 넘어가지 않게 한다.
   const selected = selectedGame ?? prefs.game;
   const current = games.find((game) => game.id === selected)
-    || games.filter((game) => todayRest(game) > 0).sort((a, b) => progressOf(a).first - progressOf(b).first)[0]
+    || games.filter((game) => todayRest(game) > 0).sort((a, b) => compare(firstDue(a), firstDue(b)))[0]
     || games.find((game) => allRest(game) > 0)
     || games[0];
   selectedGame = current.id;
@@ -1074,7 +1107,7 @@ function openNote(game, task) {
 
 // ───── 그리기 ─────
 
-// 받지 못한 그림. 다시 그릴 때마다 찾느라 깜빡이지 않게 한다.
+// 그림이 없는 템플릿. 다시 그릴 때마다 찾느라 깜빡이지 않게 한다.
 const noArt = new Set();
 
 // 그림 대신 첫 글자를 적을 때의 바탕색. 이름이 같으면 위젯과 색도 같다 (위젯의 theme::monogram과 같은 계산).
@@ -1087,8 +1120,9 @@ function letterColor(name) {
 
 function art(game) {
   const box = el('span', 'art');
-  // 올린 아이콘이 없으면 첫 글자를 쓴다.
-  const sources = [game.icon && `api/games/${encodeURIComponent(game.id)}/icon?v=${game.icon}`].filter((src) => src && !noArt.has(src));
+  // 올린 아이콘, 템플릿의 그림, 첫 글자 순으로 쓴다.
+  const sources = [game.icon && `api/games/${encodeURIComponent(game.id)}/icon?v=${game.icon}`,
+    game.presetId && `icons/${encodeURIComponent(game.presetId)}.png`].filter((src) => src && !noArt.has(src));
   const fill = () => {
     const src = sources.shift();
     if (!src) {
@@ -1204,9 +1238,16 @@ function render() {
   if (!state) return;
   stale = pointers.size > 0;
   if (stale) return;
-  const focused = document.activeElement?.dataset.key;
+  const active = document.activeElement, focused = active?.dataset.key, tab = shownTab;
+  const rows = [...$('card').querySelectorAll('.task [data-key^="check:"]')].map((node) => node.dataset.key);
+  const at = rows.indexOf(active?.closest('#card .task')?.querySelector('[data-key^="check:"]')?.dataset.key);
   draw();
-  if (focused) document.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  if (!focused) return;
+  const find = (key) => document.querySelector(`[data-key="${CSS.escape(key)}"]:not(:disabled)`);
+  // 포커스가 있던 줄이 사라졌으면 다음 숙제로, 마지막이었으면 앞의 숙제로 옮긴다. 다 채워서 +가 눌리지 않게 됐으면 그 줄에 남는다.
+  // 다른 게임으로 넘긴 것이면 옮기지 않는다.
+  const near = at < 0 || tab !== shownTab ? [] : [...rows.slice(at), ...rows.slice(0, at).reverse()];
+  [focused, ...near].reduce((found, key) => found ?? find(key), null)?.focus({ preventScroll: true });
 }
 
 // 할 것이 없으면 다 했는지에 따라 꽉 차거나 비어 보인다.
@@ -1334,18 +1375,19 @@ function cardHead(icon, name, detail, progress, count) {
 // 모든 게임에서 오늘 할 안 한 중요 숙제를 기한이 가까운 게임부터 보여 주고, 아래에 곧 끝나는 시즌 숙제를 둔다.
 function renderToday(progress) {
   const box = el('section', 'card');
-  const next = Math.min(...shownGames().map(deadline));
+  const next = Math.min(...shownGames().map(firstDue)), time = remaining(next - now());
+  const closing = shownGames().some((game) => todays(game).some((task) => !task.done && task.deadline && dueAt(task) === next));
   const today = dateOf(dayOf(now()));
   box.append(...cardHead(el('span', 'art today', tr('오늘', 'Today')), tr('오늘 할 숙제', "Today's tasks"),
-    next < Infinity ? tr(`가장 가까운 초기화까지 ${remaining(next)}`,
-      `Next reset in ${remaining(next)}`) : `${dateText(today)} (${WEEKDAYS[today.getUTCDay()]})`,
+    next < Infinity ? (closing ? tr(`가장 가까운 입장 마감까지 ${time}`, `Next entry closes in ${time}`)
+      : tr(`가장 가까운 초기화까지 ${time}`, `Next reset in ${time}`)) : `${dateText(today)} (${WEEKDAYS[today.getUTCDay()]})`,
     progress, progress.total ? `${progress.done}/${progress.total}` : ''));
 
   const unfinished = (task) => !task.done || lingering.has(task.id);
   // 방금 끝낸 줄이 남아 있는 동안 순서가 바뀌지 않도록, 보이는 줄의 기한으로 줄을 세운다.
   const groups = shownGames().map((game) => ({ game, tasks: todays(game).filter(unfinished) }))
     .filter(({ tasks }) => tasks.length > 0)
-    .sort((a, b) => Math.min(...a.tasks.map(left)) - Math.min(...b.tasks.map(left)));
+    .sort((a, b) => compare(Math.min(...a.tasks.map(dueAt)), Math.min(...b.tasks.map(dueAt))));
   for (const { game, tasks } of groups) box.append(gameLine(game), ...tasks.map((task) => taskRow(game, task)));
   if (groups.length === 0) {
     box.append(progress.finished ? el('p', 'note good', tr('오늘 할 숙제를 모두 끝냈어요', "You're done for today")) : el('p', 'note', tr('오늘까지 할 숙제가 없어요',
@@ -1557,10 +1599,11 @@ function taskRow(game, task) {
   meta?.append(el('span', 'kind', kindLabel(task)), when);
   const row = checkRow(game, task, meta, ownReset);
   if (meta && !isSeason(task)) {
-    // 이름 옆에 자리가 있으면 한 줄로 적는다. 체크하면 말이 길어져 줄이 나뉘지 않게 긴 쪽의 폭을 미리 잡아 둔다.
+    // 이름 옆에 자리가 있으면 한 줄로 적는다. 체크하면 말이 달라져 줄이 움직이지 않게, 긴 쪽이 자리를 잡고 그 위에 지금 말을 적는다.
     row.classList.add('beside');
     const texts = [metaText(task, false), metaText(task, true)];
     when.dataset.wide = texts[0].length > texts[1].length ? texts[0] : texts[1];
+    when.replaceChildren(el('span', '', when.textContent));
   }
   if (dday(task)) row.querySelector('.hit').after(el('span', 'dday', dday(task)));
   return row;
@@ -1572,7 +1615,7 @@ function taskRow(game, task) {
 function checkRow(game, task, meta, canBeUrgent = true) {
   const row = el('div', `task kind-${task.kind}`);
   row.classList.toggle('done', task.done);
-  row.classList.toggle('urgent', canBeUrgent && !game.muted && task.active && !task.done && left(task) < DAY);
+  row.classList.toggle('urgent', canBeUrgent && !game.muted && task.active && !task.done && dueAt(task) - now() < DAY);
   row.classList.toggle('soon', endingSoon(task) || wrongPeriod(task));
   row.classList.toggle('inactive', !task.active && !wrongPeriod(task));
 
@@ -1695,7 +1738,7 @@ function openMenu() {
       ...(state.games.length > 1 ? [button('item', tr('게임 순서 변경', 'Reorder games'), () => openOrder())] : []),
       button('item', tr('아이콘 바꾸기', 'Change icon'), withGame(openIcon)),
       menuItem(game.muted ? tr('이 게임 알림 켜기', 'Turn alerts on') : tr('이 게임 알림 끄기', 'Turn alerts off'), withGame(toggleMute)),
-      menuItem(tr('잠시 쉬기 (보관)', 'Pause this game'), withGame(pauseGame)),
+      button('item', tr('잠시 쉬기 (보관)', 'Pause this game'), withGame(openPause)),
       menuItem(tr('게임 삭제', 'Delete game'), withGame(openRemoveGame), state.games.length > 1 ? 'item danger' : 'item danger wide'));
     if (state.admin) {
       // 받아 둔 목록이 예전 것이면 이 게임에 적힌 것을 믿는다.
@@ -1739,10 +1782,54 @@ async function setGame(game, change, message, undo) {
 const toggleMute = (game) => setGame(game, { muted: !game.muted }, tr(`'${game.name}' 알림을 ${game.muted ? '켰어요' : '껐어요'}`,
   `Turned alerts ${game.muted ? 'on' : 'off'} for '${game.name}'`));
 
-// 게임을 잠시 쉰다. 숙제와 기록은 그대로 두고 화면과 알림에서만 뺀다.
-function pauseGame(game) {
-  editing = false;
-  return setGame(game, { paused: true }, tr(`'${game.name}' 보관함`, `Paused '${game.name}'`), () => resumeGame(game));
+// 쉬던 게임이 저절로 돌아오는 날(날수). 그날 0시부터 다시 보인다. 쉬지 않거나 날을 정하지 않았으면 null.
+const returnDay = (game) => (game.paused && game.pausedUntil ? Date.parse(game.pausedUntil.slice(0, 10)) / DAY : null);
+const returnText = (game) => (returnDay(game) === null ? '' : tr(`${shortDay(game.pausedUntil)} 복귀`, `Returns ${shortDay(game.pausedUntil)}`));
+
+// 게임을 잠시 쉰다. 숙제와 기록은 그대로 두고 화면과 알림에서만 뺀다. 이미 쉬는 게임이면 돌아올 날만 바꾼다.
+function openPause(game) {
+  const form = el('form', 'fields'), hint = el('p', 'hint'), error = errorLine(), actions = el('div', 'actions'), quick = el('div', 'weeks');
+  const until = dateInput(returnDay(game) === null ? null : game.pausedUntil);
+  const today = dayOf(now());
+  until.min = dayText(today + 1);
+  const show = () => {
+    const back = until.value && dateOf(Date.parse(until.value) / DAY);
+    hint.textContent = !back ? tr('날을 비우면 직접 꺼낼 때까지 쉬어요.', 'Without a date, it stays paused until you resume it.')
+      : tr(`${dateText(back)} (${WEEKDAYS[back.getUTCDay()]}) 0시에 저절로 돌아와요.`,
+        `Comes back by itself on ${dateText(back)} (${WEEKDAYS[back.getUTCDay()]}) at 00:00.`);
+  };
+  const set = (text) => () => { until.value = text; error.textContent = ''; show(); };
+  for (const count of [1, 2]) {
+    quick.append(button('chip', tr(`+${count}주`, `+${count} wk`), set(dayText(today + 7 * count)),
+      { label: tr(`오늘부터 ${count}주 뒤에 복귀`, `Return ${count} ${count === 1 ? 'week' : 'weeks'} from today`) }));
+  }
+  quick.append(button('chip', tr('기한 없이', 'No date'), set('')));
+  actions.append(button('secondary', tr('취소', 'Cancel'), game.paused ? openPaused : closeSheet),
+    el('button', 'primary', game.paused ? tr('저장', 'Save') : tr('쉬기', 'Pause')));
+  form.append(el('p', 'hint', tr('쉬는 동안 오늘 할 숙제와 알림에서 빠지고, 숙제와 기록은 그대로 남아요.',
+    "While paused, it's left out of today's tasks and alerts. Its tasks and progress are kept.")),
+    field(tr('복귀일 (선택)', 'Return date (optional)'), until), quick, hint, error, actions);
+  form.noValidate = true;
+  form.addEventListener('input', () => { error.textContent = ''; show(); });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    // 적다 만 날짜는 값이 비어 있다.
+    if (until.validity.badInput || (until.value && Date.parse(until.value) / DAY <= today)) {
+      error.textContent = tr('복귀일은 내일이나 그 뒤로 정하세요.', 'Choose tomorrow or later as the return date.');
+      until.focus();
+      return;
+    }
+    const resting = game.paused;
+    if (!resting) editing = false;
+    const next = await submitSheet(actions, error, `/api/games/${encodeURIComponent(game.id)}`, { paused: true, pausedUntil: until.value || null }, 'PATCH');
+    const saved = next?.games.find((item) => item.id === game.id);
+    if (!saved) return;
+    if (resting) { openPaused(); return; }
+    const back = returnText(saved);
+    toast(tr(`'${game.name}' 보관함`, `Paused '${game.name}'`) + (back && ` · ${back}`), () => resumeGame(game));
+  });
+  show();
+  openSheet(tr(`${game.name} · 잠시 쉬기`, `${game.name} · pause`), form);
 }
 
 async function resumeGame(game) {
@@ -1753,10 +1840,12 @@ const openPaused = () => openSheet(tr('보관한 게임', 'Paused games'),
   el('p', 'hint lead', tr('쉬는 동안 오늘 할 숙제와 알림에서 빠져요. 누르면 기록 그대로 꺼내요.',
     "Paused games are left out of today's tasks and alerts. Tap one to resume with its progress intact.")),
   ...pausedGames().map((game) => {
-    const row = menuItem('', () => resumeGame(game), 'item template'), body = el('span', 'body');
-    body.append(el('span', 'name', game.name), el('span', 'detail', tr(`숙제 ${game.tasks.length}개`, `Tasks: ${game.tasks.length}`)));
+    const line = el('div', 'paused-line'), row = menuItem('', () => resumeGame(game), 'item template'), body = el('span', 'body');
+    body.append(el('span', 'name', game.name),
+      el('span', 'detail', [tr(`숙제 ${game.tasks.length}개`, `Tasks: ${game.tasks.length}`), returnText(game)].filter(Boolean).join(' · ')));
     row.append(art(game), body, el('span', 'take', tr('꺼내기', 'Resume')));
-    return row;
+    line.append(row, button('link', tr('복귀일', 'Date'), () => openPause(game), { label: tr(`${game.name} 복귀일 정하기`, `Set the return date for ${game.name}`) }));
+    return line;
   }), menuItem(tr('닫기', 'Close'), null, 'item dim'));
 
 // 창을 열기 전에 받아 올 것. 받지 못했으면 알리고 null, 그 사이 로그아웃했어도 null.
@@ -2393,6 +2482,7 @@ function textInput(value, maxLength, placeholder = '') {
 function dateInput(time) {
   const input = el('input');
   input.type = 'date';
+  input.max = '9999-12-31'; // 없으면 크롬이 연도를 여섯 자리까지 받는다
   input.value = time?.slice(0, 10) ?? '';
   return input;
 }
@@ -2440,6 +2530,94 @@ function periodPicker(resetTime, startLabel, { startDate, startTime, endDate, en
   return { line, start, end, show, read };
 }
 
+// 숙제만의 주간 요일과 월간 날짜, 입장 마감. 주기에 맞는 것만 보이고, 보이는 것만 보낸다.
+function resetPicker(task) {
+  let weekday = task?.resetWeekday ?? null;
+  const day = textInput(task?.resetDay, 2, '1');
+  day.inputMode = 'numeric';
+  day.setAttribute('aria-label', tr('초기화 날짜', 'Reset date'));
+  const week = field(tr('초기화 요일', 'Reset day'), weekdayPicker(weekday, (value) => { weekday = value; }, true));
+  const hint = el('span', 'hint'), month = field(tr('초기화 날짜 (비우면 1일)', 'Reset date (blank = the 1st)'), day, hint);
+  const cutoff = textInput(task?.cutoffMinutes, 3, tr('예: 20', 'e.g. 20'));
+  cutoff.inputMode = 'numeric';
+  const close = field(tr('입장 마감 (초기화 몇 분 전, 선택)', 'Entry closes (minutes before the reset, optional)'), cutoff);
+  // 숫자가 아니면 0을 보내 서버의 설명을 보인다.
+  const number = (input) => (input.value.trim() ? Number(/^\d+$/.test(input.value.trim()) && input.value) : null);
+  const explain = () => {
+    hint.textContent = number(day) > 28 && number(day) < 32 ? tr('그 날짜가 없는 달은 말일에 초기화돼요.', 'Months without that date reset on their last day.')
+      : tr('1일부터 31일까지 적어요.', 'Enter a date from 1 to 31.');
+  };
+  day.addEventListener('input', explain);
+  explain();
+  const show = (kind) => {
+    week.hidden = kind !== 'Weekly';
+    month.hidden = kind !== 'Monthly';
+    close.hidden = kind === 'Season';
+  };
+  const read = (kind) => ({ ...(kind === 'Weekly' ? { resetWeekday: weekday } : kind === 'Monthly' ? { resetDay: number(day) } : {}),
+    ...(kind === 'Season' ? {} : { cutoffMinutes: number(cutoff) }) });
+  return { fields: [week, month], close, show, read };
+}
+
+// "05:00"을 그날 0시부터의 밀리초로
+const clockMs = (time) => { const [hours, minutes] = time.split(':').map(Number); return hours * HOUR + minutes * 60000; };
+// 한국 시각을 UTC처럼 다룬 밀리초(날수 × DAY + 그날의 시각)를 "1월 4일 (월) 05:00"으로
+const momentText = (wall) => {
+  const date = new Date(wall);
+  return `${dateText(date)} (${WEEKDAYS[date.getUTCDay()]}) ${date.toISOString().slice(11, 16)}`;
+};
+
+// 창에 적은 대로 저장하면 다음에 언제 초기화되는지 (homework_core의 clock::next_reset과 같은 규칙). wall은 지금의 한국 시각이다.
+function nextReset(game, { kind, resetTimeOverride, resetWeekday, resetDay, biweeklyAnchor }, wall) {
+  const time = clockMs(resetTimeOverride || (kind === 'Monthly' && game.monthlyResetTime) || game.resetTime);
+  const today = Math.floor(wall / DAY), coming = today * DAY + time > wall ? today : today + 1; // 정각은 새 주기에 속한다
+  const skip = (days, cycle) => coming + (((days % cycle) + cycle) % cycle);
+  if (kind === 'Weekly') return skip(DAYS.indexOf(resetWeekday ?? game.weeklyResetDay) - weekdayOf(coming), 7) * DAY + time;
+  if (kind === 'Biweekly') {
+    const anchor = biweeklyAnchor || game.biweeklyAnchor?.slice(0, 10);
+    // 기준일이 없으면 2001년 첫 주의 주간 초기화 요일부터 센다. 2001년 1월 1일은 월요일이다.
+    const from = anchor ? Date.parse(anchor) / DAY : firstOf(2001, 0) + (DAYS.indexOf(game.weeklyResetDay) + 6) % 7;
+    return skip(from - coming, 14) * DAY + time;
+  }
+  if (kind !== 'Monthly') return coming * DAY + time;
+  const { year, month } = monthOf(dateOf(today));
+  const inMonth = (at) => Math.min(firstOf(year, at) + (resetDay ?? 1), firstOf(year, at + 1)) - 1; // 그 날짜가 없는 달은 말일
+  const first = inMonth(month) * DAY + time;
+  return first > wall ? first : inMonth(month + 1) * DAY + time;
+}
+
+// 숙제 창에 적은 대로면 언제 초기화되고 마감되는지, 시즌이면 언제 시작하고 끝나는지. 아직 맞지 않게 적었으면 비운다.
+function previewText(game, task) {
+  const wall = now() + 9 * HOUR;
+  if (task.kind !== 'Season') {
+    const { resetDay, cutoffMinutes } = task;
+    if (resetDay != null && !(resetDay >= 1 && resetDay <= 31)) return '';
+    const next = nextReset(game, task, wall), lines = [tr(`다음 초기화 ${momentText(next)} · ${remaining(next - wall, true)} 뒤`,
+      `Next reset ${momentText(next)} · in ${remaining(next - wall, true)}`)];
+    if (cutoffMinutes >= 1 && cutoffMinutes <= 720) {
+      const close = next - cutoffMinutes * 60000;
+      lines.push(close > wall ? tr(`입장 마감 ${momentText(close)} · ${remaining(close - wall, true)} 뒤`,
+        `Entry closes ${momentText(close)} · in ${remaining(close - wall, true)}`)
+        : tr(`입장 마감 ${momentText(close)} · 이미 지남`, `Entry closed ${momentText(close)}`));
+    }
+    return lines.join('\n');
+  }
+  const from = task.resetTimeOverride || game.resetTime;
+  const at = (date, time) => (date ? Date.parse(date) + clockMs(time) : null);
+  const start = at(task.startDate, from), end = at(task.endDate, task.endTimeOverride || from);
+  if (start === null && end === null) return tr('기간을 비워 두면 달력에는 표시되지 않고, 체크는 직접 풀 때까지 유지돼요.',
+    "Without dates it won't show on the calendar, and it stays checked until you uncheck it.");
+  if (end === null) return tr(`${momentText(start)} 시작 · 종료일 없음`, `Starts ${momentText(start)} · no end date`);
+  if (start === null) return tr(`${momentText(end)} 종료`, `Ends ${momentText(end)}`);
+  if (end <= start) return '';
+  // 하루가 넘으면 시간은 적지 않고, 같은 날 끝나면 날짜를 되풀이하지 않는다 (위젯의 TaskForm::preview와 같은 말).
+  const days = Math.floor((end - start) / DAY), rest = (end - start) % DAY, rounded = days + (rest >= DAY / 2 ? 1 : 0);
+  const long = days === 0 ? tr(`${remaining(end - start, true)} 동안`, remaining(end - start, true))
+    : rest === 0 ? tr(`${days}일간`, `${days}d`) : tr(`약 ${rounded}일간`, `about ${rounded}d`);
+  const until = task.startDate === task.endDate ? momentText(end).slice(-5) : momentText(end);
+  return tr(`${momentText(start)} 시작 → ${until} 종료 (${long})`, `${momentText(start)} → ${until} (${long})`);
+}
+
 // 숙제를 추가하거나 고친다. event면 달력에서 추가하는 일정이므로 게임을 고르게 하고 주기는 시즌으로 둔다.
 function openTaskForm(game, task, event = false) {
   const title = () => (task ? tr('숙제 수정', 'Edit task') : event ? tr(`${game.name} · 일정 추가`, `${game.name} · add event`) : tr(`${game.name} · 숙제 추가`,
@@ -2459,6 +2637,7 @@ function openTaskForm(game, task, event = false) {
   const anchorField = field(tr('격주 기준일 (비우면 게임 설정)', 'Biweekly reference date (blank = game setting)'), anchor);
   const amount = amountPicker(name, task?.target ?? 1, Boolean(task), () => kind);
   const time = timeInput(task?.resetTimeOverride), timeField = field(tr('초기화 시각 (비우면 게임 설정)', 'Reset time (blank = game setting)'), time);
+  const reset = resetPicker(task), preview = el('p', 'hint preview');
   const period = periodPicker(() => game.resetTime, tr('시작일', 'Start date'), { startDate: task?.startsAt, startTime: task?.resetTimeOverride,
     endDate: task?.endsAt, endTime: task?.endTimeOverride });
   const { start } = period;
@@ -2495,11 +2674,18 @@ function openTaskForm(game, task, event = false) {
   const submit = (...request) => submitSheet(actions, error, ...request);
   const save = el('button', 'primary', task ? tr('저장', 'Save') : tr('추가', 'Add'));
 
+  // 주기와 시각, 기간으로 정해지는 것. 미리보기와 저장이 같은 값을 쓴다.
+  const schedule = () => ({ kind, resetTimeOverride: time.value || null, ...reset.read(kind),
+    ...(kind === 'Biweekly' ? { biweeklyAnchor: anchor.value || null } : kind === 'Season' ? period.read() : {}) });
+  const foresee = () => { preview.textContent = previewText(game, schedule()); };
+
   function show() {
     amount.show();
     period.line.hidden = source.hidden = kind !== 'Season';
     timeField.hidden = kind === 'Season';
+    reset.show(kind);
     anchorField.hidden = kind !== 'Biweekly';
+    foresee();
   }
 
   if (task) {
@@ -2512,7 +2698,8 @@ function openTaskForm(game, task, event = false) {
   actions.append(button('secondary', tr('취소', 'Cancel'), closeSheet), save);
 
   form.noValidate = true; // 잘못된 주소도 서버의 한국어 설명으로 알려 준다
-  form.addEventListener('input', () => { error.textContent = ''; });
+  form.addEventListener('input', () => { error.textContent = ''; foresee(); });
+  form.addEventListener('change', foresee); // 고르는 칸은 값을 바꾼 뒤에 이것이 온다
   form.addEventListener('submit', async (submission) => {
     submission.preventDefault();
     const named = amount.read();
@@ -2521,11 +2708,8 @@ function openTaskForm(game, task, event = false) {
       name.focus();
       return;
     }
-    const body = { ...named, kind, optional: optional.box.checked, resetTimeOverride: time.value || null, video: video.value.trim() || null, note: note.value.trim() || null };
-    if (kind === 'Biweekly') body.biweeklyAnchor = anchor.value || null;
-    if (kind === 'Season') {
-      Object.assign(body, period.read(), { sourceUrl: url.value.trim() || null });
-    }
+    const body = { ...named, ...schedule(), optional: optional.box.checked, video: video.value.trim() || null, note: note.value.trim() || null };
+    if (kind === 'Season') body.sourceUrl = url.value.trim() || null;
     const saved = task ? await submit(`/api/tasks/${encodeURIComponent(task.id)}`, body, 'PATCH')
       : await submit(`/api/games/${encodeURIComponent(game.id)}/tasks`, body);
     // 추가한 일정이 바로 보이게 다른 게임만 보고 있었으면 풀고, 다른 달에 시작하면 그 달을 보여 준다.
@@ -2534,7 +2718,7 @@ function openTaskForm(game, task, event = false) {
   });
   form.append(...[picker && field(tr('게임', 'Game'), picker), field(tr('이름', 'Name'), name), kinds && field(tr('주기', 'Repeats'), kinds), field(tr('횟수',
     'Count'), amount.line),
-    timeField, anchorField, period.line, source, field(tr('영상 링크 (선택)', 'Video link (optional)'), video), videoLink, field(tr('노트 (선택)',
+    ...reset.fields, timeField, anchorField, reset.close, period.line, preview, source, field(tr('영상 링크 (선택)', 'Video link (optional)'), video), videoLink, field(tr('노트 (선택)',
       'Notes (optional)'), note), links, optional.line, error, actions].filter(Boolean));
   show();
   openSheet(title(), form);
@@ -2580,6 +2764,8 @@ const clockText = (time) => `${dateText(dateOf(dayOf(Date.parse(time))))} ${time
 const taskDetail = (task) => [
   `${task.endDate ? tr('이벤트', 'Event') : kindLabel(task)}${task.target > 1 ? tr(` ${task.target}회`, ` ${task.target}×`) : ''}`,
   task.endDate ? tr(`${shortDay(task.endDate)}까지`, `until ${shortDay(task.endDate)}`) : '',
+  task.kind === 'Weekly' && task.resetWeekday ? weekdayLabel(task.resetWeekday) : '',
+  task.kind === 'Monthly' && task.resetDay ? tr(`${task.resetDay}일`, `day ${task.resetDay}`) : '',
   task.isOptional ? tr('부가', 'optional') : '', (!task.endDate && task.resetTimeOverride) || ''].filter(Boolean).join(' · ');
 
 function templateRow(template, detail, action, open = true) {
@@ -2648,9 +2834,7 @@ function openTemplate(template, back = openTemplates) {
     event.preventDefault();
     const tasks = chosen();
     if (!await submitSheet(actions, error, `/api/presets/${encodeURIComponent(template.id)}`, { tasks })) return;
-    // 보관해 둔 게임에 숙제를 더했으면 다시 하려는 것이다.
-    const resting = gameOf(template);
-    if (resting?.paused && !await setGame(resting, { paused: false })) return;
+    // 보관해 둔 게임이면 서버가 숙제를 더하면서 꺼낸다.
     showAdded(gameOf(template), tr(`숙제 ${tasks.length}개 추가함`, `Added tasks (${tasks.length})`));
   });
   show();
@@ -2663,10 +2847,15 @@ function showAdded(game, message) {
   toast(`${game.name} · ${message}`);
 }
 
-const weekdayPicker = (weekday, pick) => choices('segments', tr('주간 초기화 요일',
-  'Weekly reset day'), ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((value, i) => ({
-  content: el('span', '', WEEKDAYS[(i + 1) % 7]), label: tr(`${WEEKDAYS[(i + 1) % 7]}요일`, value), checked: value === weekday, pick: () => pick(value),
-})));
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const weekdayLabel = (value) => tr(`${WEEKDAYS[DAYS.indexOf(value)]}요일`, value);
+
+// follows면 맨 앞에 게임 설정을 따르는 칸(null)을 둔다.
+const weekdayPicker = (weekday, pick, follows = false) => choices('segments weekdays', tr('주간 초기화 요일', 'Weekly reset day'), [
+  ...(follows ? [{ content: el('span', '', tr('기본', 'Auto')), label: tr('게임 설정의 요일', 'Day in the game settings'), checked: weekday === null,
+    pick: () => pick(null) }] : []),
+  ...[...DAYS.slice(1), DAYS[0]].map((value) => ({ content: el('span', '', WEEKDAYS[DAYS.indexOf(value)]), label: weekdayLabel(value),
+    checked: value === weekday, pick: () => pick(value) }))]);
 
 function openGameForm(game = null) {
   const form = el('form', 'fields'), name = textInput(game?.name, 60), time = timeInput(game?.resetTime ?? '05:00');
@@ -2731,7 +2920,8 @@ function openOrder(game = null) {
       group.forEach((item, at) => {
         const line = el('div', 'order-row');
         if (!game) line.append(art(item));
-        line.append(el('span', 'name', item.paused ? tr(`${item.name} · 보관 중`, `${item.name} · paused`) : item.name));
+        line.append(el('span', 'name', item.paused
+          ? [item.name, tr('보관 중', 'paused'), returnText(item)].filter(Boolean).join(' · ') : item.name));
         for (const step of [-1, 1]) {
           const neighbor = group[at + step];
           const move = async () => {
@@ -2850,6 +3040,22 @@ function openConfirm(title, text, request, back, done) {
   openSheet(title, box);
 }
 
+function linkInput(value) {
+  const input = el('input');
+  input.type = 'url';
+  input.placeholder = 'https://…';
+  input.value = value ?? '';
+  return input;
+}
+
+function noteInput(value) {
+  const input = el('textarea');
+  input.maxLength = 1000;
+  input.rows = 3;
+  input.value = value ?? '';
+  return input;
+}
+
 function openTemplateTask(template, task) {
   const form = el('form', 'fields'), back = () => openTemplateEditor(template.id);
   let kind = task?.kind ?? 'Daily';
@@ -2859,7 +3065,8 @@ function openTemplateTask(template, task) {
   const time = timeInput(task?.resetTimeOverride), anchor = dateInput(task?.biweeklyAnchor);
   const anchorField = field(tr('격주 기준일 (비우면 게임 설정)',
     'Biweekly reference date (blank = game setting)'), anchor), optional = optionalSwitch(task?.isOptional ?? false);
-  const show = () => { amount.show(); anchorField.hidden = kind !== 'Biweekly'; };
+  const reset = resetPicker(task), video = linkInput(task?.video), note = noteInput(task?.note);
+  const show = () => { amount.show(); reset.show(kind); anchorField.hidden = kind !== 'Biweekly'; };
   const error = errorLine(), actions = el('div', 'actions');
   if (task) {
     actions.append(button('danger', tr('삭제', 'Delete'), () => openConfirm(tr(`'${task.name}' 숙제를 템플릿에서 뺄까요?`,
@@ -2869,10 +3076,14 @@ function openTemplateTask(template, task) {
       () => openTemplateTask(template, task), back)), el('span', 'spacer'));
   }
   actions.append(button('secondary', tr('뒤로', 'Back'), back), el('button', 'primary', task ? tr('저장', 'Save') : tr('추가', 'Add')));
-  form.append(field(tr('이름', 'Name'), name), field(tr('주기', 'Repeats'), kindPicker(KINDS, kind, (value) => { kind = value; show(); })),
-    field(tr('횟수', 'Count'), amount.line), field(tr('초기화 시각 (비우면 게임 설정)',
-      'Reset time (blank = game setting)'), time), anchorField, optional.line, error, actions);
+  form.append(...(task ? [el('p', 'hint', tr('영상 링크와 노트는 이미 가져간 계정에도 바뀌어요. 직접 바꿔 둔 값과 나머지 설정은 그대로예요.',
+    'Changes to the video link and notes also reach accounts that already added it, except for values they edited themselves. Their other settings stay.'))] : []),
+  field(tr('이름', 'Name'), name), field(tr('주기', 'Repeats'), kindPicker(KINDS, kind, (value) => { kind = value; show(); })),
+    field(tr('횟수', 'Count'), amount.line), ...reset.fields, field(tr('초기화 시각 (비우면 게임 설정)',
+      'Reset time (blank = game setting)'), time), anchorField, reset.close, field(tr('영상 링크 (선택)', 'Video link (optional)'), video),
+    field(tr('노트 (선택)', 'Notes (optional)'), note), optional.line, error, actions);
   form.noValidate = true;
+  form.addEventListener('input', () => { error.textContent = ''; });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const written = amount.read();
@@ -2882,7 +3093,8 @@ function openTemplateTask(template, task) {
       return;
     }
     const body = { ...written, kind, optional: optional.box.checked, resetTimeOverride: time.value || null,
-      biweeklyAnchor: kind === 'Biweekly' && anchor.value ? anchor.value : null };
+      biweeklyAnchor: kind === 'Biweekly' && anchor.value ? anchor.value : null, ...reset.read(kind),
+      video: video.value.trim() || null, note: note.value.trim() || null };
     const saved = task ? await submitTemplate(actions, error, presetPath(template.id, 'tasks', task.id), body, 'PATCH')
       : await submitTemplate(actions, error, presetPath(template.id, 'tasks'), body);
     if (saved) back();
@@ -2901,17 +3113,7 @@ function openTemplateEvent(template, event) {
   const period = periodPicker(() => template.resetTime, tr('시작일 (선택)', 'Start date (optional)'), { startDate: event?.startDate,
     startTime: event?.resetTimeOverride, endDate: event?.endDate, endTime: event?.endTimeOverride });
   const { end } = period;
-  const link = (value) => {
-    const input = el('input');
-    input.type = 'url';
-    input.placeholder = 'https://…';
-    input.value = value ?? '';
-    return input;
-  };
-  const url = link(event?.sourceUrl), video = link(event?.video), note = el('textarea');
-  note.maxLength = 1000;
-  note.rows = 3;
-  note.value = event?.note ?? '';
+  const url = linkInput(event?.sourceUrl), video = linkInput(event?.video), note = noteInput(event?.note);
   const optional = optionalSwitch(event?.isOptional ?? false), error = errorLine(), actions = el('div', 'actions');
   if (event) {
     actions.append(button('danger', tr('삭제', 'Delete'), () => openConfirm(tr(`'${event.name}' 이벤트를 템플릿에서 뺄까요?`,
@@ -3326,10 +3528,11 @@ $('card').addEventListener('touchend', (event) => {
   if (Math.abs(dx) >= 60 && Math.abs(dx) >= Math.abs(dy) * 2) turn(dx < 0 ? 1 : -1);
 }, { passive: true });
 
-// 남은 시간 표시 갱신. 초기화 시각이 지났으면 서버에서 새 상태를 받아 온다.
+// 남은 시간 표시 갱신. 초기화 시각이 지났거나 쉬던 게임이 돌아올 날이 되면 서버에서 새 상태를 받아 온다.
 setInterval(async () => {
   if (!state || $('app').hidden) return;
-  const passed = state.games.some((game) => game.tasks.some((task) => task.nextReset && left(task) <= 0));
+  const today = dayOf(now());
+  const passed = state.games.some((game) => (returnDay(game) ?? Infinity) <= today || game.tasks.some((task) => task.nextReset && left(task) <= 0));
   if (passed && !flushing) {
     try { await load('/api/state'); } catch { /* 긴 대기 쪽에서 다시 시도한다 */ }
   } else {

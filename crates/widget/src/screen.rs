@@ -95,8 +95,12 @@ impl Screen {
     /// 입력을 처리하기 전과 정해 둔 때마다 부른다. `tick`은 되돌아가지 않는 밀리초 시계다.
     pub fn advance(&mut self, tick: u64, now: DateTime) {
         // 남은 시간은 분 단위로 적으므로 분이 바뀔 때만 다시 그린다.
-        self.hand.dirty |= now.ticks() / MINUTE != self.state.now.ticks() / MINUTE;
+        let turned = now.ticks() / MINUTE != self.state.now.ticks() / MINUTE;
+        self.hand.dirty |= turned;
         (self.state.tick, self.state.now) = (tick, now);
+        if turned {
+            self.state.woken();
+        }
         self.hand.dirty |= self.state.expire();
         if self.slide.is_some() {
             self.hand.dirty = true;

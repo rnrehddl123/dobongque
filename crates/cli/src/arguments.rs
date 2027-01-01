@@ -103,6 +103,17 @@ impl Arguments {
         value.ok_or_else(|| Invalid(format!("'{key}' 값에 정수를 입력하세요.")))
     }
 
+    pub fn nullable_int(&mut self, key: &str, current: Option<i32>) -> Result<Option<i32>> {
+        match self.take(key).as_deref() {
+            None => Ok(current),
+            Some("none") => Ok(None),
+            Some(text) => match text.trim().parse() {
+                Ok(value) => Ok(Some(value)),
+                Err(_) => invalid(format!("'{key}' 값에 정수 또는 none을 입력하세요.")),
+            },
+        }
+    }
+
     pub fn position(&mut self, key: &str, current: Option<f64>) -> Result<Option<f64>> {
         match self.take(key).as_deref() {
             None => Ok(current),

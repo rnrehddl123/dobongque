@@ -22,14 +22,15 @@ use crate::ui::{Frame, Tools};
 use crate::view;
 use crate::window::{self, Event, Kind, Surface, WAKE, Window, wide};
 use crate::{autostart, font, lang, launch, picture, place, setup};
-use homework_core::DateTime;
 use homework_core::address::Address;
 use homework_core::client::{Failure, FailureKind, SyncSettings};
 use homework_core::origin;
 use homework_core::store::Store;
+use homework_core::sync::rebase;
 use homework_core::templates::Templates;
 use homework_core::time::{MINUTE, SECOND};
 use homework_core::version::Version;
+use homework_core::{AppData, DateTime};
 use std::borrow::Cow;
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -225,6 +226,8 @@ pub struct App {
     reporter: Sender<(u32, News)>,
     /// 서버에 보냈거나 보낼 때를 정해 둔 데이터의 번호
     sent: u64,
+    /// 연결할 때의 `State::origin`
+    origin_at: u64,
 
     send_at: Option<u64>,
     check_at: Option<u64>,
@@ -292,6 +295,7 @@ impl App {
             news,
             reporter,
             sent: 0,
+            origin_at: 0,
             send_at: None,
             check_at: None,
             save_at: None,
@@ -443,6 +447,11 @@ impl App {
         }
         // 다른 프로그램이 쓰는 중이라 읽지 못했으면 다음 알림이 올 때 다시 본다.
         if due(&mut self.check_at) && self.file.check(&mut self.screen.state).is_ok() {
+            // 외부에서 다른 파일로 바뀌었으면 이전 연결이 보내 둔 답을 받지 않도록 바로 끊는다.
+            if self.origin_at != self.screen.state.origin {
+                self.link = None;
+                self.link_id += 1;
+            }
             self.redraw();
         }
         if due(&mut self.send_at)
@@ -824,7 +833,7 @@ impl App {
     /// 그 칸을 그릴 때와 같은 글꼴로 적게 한다.
     fn look(&self, field: Field, scale: f32) -> edit::Look<'_> {
         let centered = field == Field::Target;
-        let numeric = matches!(field, Field::Target | Field::Count | Field::Max | Field::Goal);
+        let numeric = field.is_number();
         let (size, weight) = if centered { (12.0, 600) } else { (13.0, 400) };
         edit::Look {
             family: self.tools.fonts.family(),
@@ -1001,6 +1010,12 @@ impl App {
         if self.screen.state.unsaved && self.save_at.is_none() {
             self.save();
         }
+        if self.link.is_some() && self.origin_at != self.screen.state.origin {
+            // 백업을 되돌렸거나 명령줄이 서버와 맞췄다. 보내던 것의 답을 지금 숙제에 얹지 않게 새로 연결한다.
+            self.link = None;
+            self.link_id += 1;
+            self.start_sync();
+        }
         if self.link.is_some() && self.sent != self.screen.state.version {
             self.sent = self.screen.state.version;
             self.send_at.get_or_insert(self.tick() + SEND_DELAY);
@@ -1158,7 +1173,7 @@ impl App {
         match Link::open(url, token, self.report()) {
             Ok(link) => {
                 link.send(state.version, state.data.clone());
-                (self.sent, self.send_at) = (state.version, None);
+                (self.sent, self.send_at, self.origin_at) = (state.version, None, state.origin);
                 self.link = Some(link);
             }
             Err(failure) => self.set_sync(SyncState::NeedsLogin, failure.text()),
@@ -1343,8 +1358,9 @@ impl App {
         }
     }
 
-    /// 이 PC의 숙제를 다른 계정의 것으로 바꾼다. 쓰던 것은 따로 보관한다.
-    fn switch_account(&mut self, login: Login) {
+    /// 이 PC의 숙제를 다른 계정의 것으로 바꾸고 연결한다. 쓰던 것은 따로 보관한다.
+    /// 바꾸지 못했으면 연결하지 않은 채 숙제와 설정을 그대로 두고 false.
+    fn switch_account(&mut self, login: Login) -> bool {
         // 바꾸다 꺼져도 한 계정의 숙제를 다른 계정의 토큰으로 보내지 않게 토큰부터 지운다.
         let had = !self.screen.state.data.games.is_empty();
         let before = std::mem::take(&mut self.settings);
@@ -1361,9 +1377,11 @@ impl App {
                 tr!("계정을 바꿨어요", "Switched accounts")
             };
             self.screen.state.say(kept, false);
-            return self.use_account(login.settings);
+            self.use_account(login.settings);
+            return true;
         }
-        self.use_account(before);
+        self.settings = before;
+        self.keep_settings();
         self.screen.state.say(
             tr!(
                 "파일을 저장하지 못해 계정을 바꾸지 않았어요",
@@ -1372,6 +1390,33 @@ impl App {
             false,
         );
         self.redraw();
+        false
+    }
+
+    /// 파일의 숙제가 로그인한 계정의 것이 아니었다. 그 계정으로 로그인했을 때처럼 바꾼다.
+    fn follow_account(&mut self, account: String, is_new: bool, templates: Option<Templates>) {
+        let base = &self.screen.state.data.sync_base;
+        if base.as_ref().is_none_or(|base| base.server_id == account) {
+            // 소식이 오는 사이에 파일이 바로잡혔다.
+            return self.start_sync();
+        }
+        if let Some(templates) = templates {
+            self.use_templates(templates);
+        }
+        let login = Login { settings: self.settings.clone(), account, is_new, templates: None };
+        if !self.switch_account(login) {
+            // 다시 연결하면 같은 일이 되풀이된다.
+            return self.set_sync(
+                SyncState::Offline,
+                tr!(
+                    "이 PC의 숙제가 로그인한 계정의 것이 아니에요. 파일을 저장하지 못해 바꾸지 않았고, 서버에도 올리지 않았어요",
+                    "The tasks on this PC belong to another account. The file couldn't be saved, so nothing was switched or uploaded"
+                ),
+            );
+        }
+        if is_new {
+            self.choose_games();
+        }
     }
 
     /// 동기화를 끄고 토큰을 지운다. 이 PC의 숙제는 그대로 남는다.
@@ -1398,19 +1443,40 @@ impl App {
         }
         match news {
             News::Syncing => self.set_sync(SyncState::Syncing, tr!("서버와 맞추는 중…", "Syncing with the server…")),
-            News::Synced { version, data, changed } => {
-                // 보낸 뒤에 고친 것이 있으면 새 데이터를 곧 다시 보낸다.
-                if version != self.screen.state.version {
+            News::Synced { version, sent, data, changed } => {
+                // 외부 변경이나 백업 복원 직후 도착한 이전 연결의 답은 버린다.
+                if self.origin_at != self.screen.state.origin {
+                    return;
+                }
+                let state = &mut self.screen.state;
+                let AppData { games, sync_base, .. } = *data;
+                if let (Some(current), Some(reply)) = (&state.data.sync_base, &sync_base)
+                    && current.server_id != reply.server_id
+                {
+                    return;
+                }
+                if version != state.version {
+                    // 보낸 뒤에 고친 것을 서버의 답 위에 얹는다. 곧 다시 보내므로 아직 맞추는 중이다.
+                    let mine = state.data.games.clone();
+                    let server = sync_base.as_ref().map_or("", |base| &base.server_id);
+                    let games = if games == sent { Ok(mine) } else { rebase(server, sent, mine, games) };
+                    if let Ok(games) = games {
+                        state.adopt(games, sync_base);
+                        self.redraw();
+                    }
                     return;
                 }
                 if changed {
-                    self.screen.state.adopt(data.games, data.sync_base);
+                    state.adopt(games, sync_base);
                 }
                 let user = self.settings.user_id.as_deref().filter(|user| !user.is_empty());
                 let user = user.map(|user| format!("{user} · ")).unwrap_or_default();
                 let url = self.settings.server_url.as_deref().unwrap_or_default();
                 let tip = trf!("서버와 동기화됨 · {user}{url}", "Synced · {user}{url}");
                 self.set_sync(SyncState::Synced, tip);
+            }
+            News::WrongAccount { account, is_new, templates } => {
+                self.follow_account(account, is_new, templates.map(|templates| *templates));
             }
             News::Templates(templates) => self.use_templates(*templates),
             News::Widget(version) => self.offer(version),
@@ -1440,9 +1506,9 @@ impl App {
                 };
                 let is_new = login.is_new;
                 if keep {
-                    self.use_account(login.settings)
-                } else {
-                    self.switch_account(login)
+                    self.use_account(login.settings);
+                } else if !self.switch_account(login) {
+                    self.start_sync();
                 }
                 if is_new {
                     self.choose_games();
@@ -1541,7 +1607,7 @@ impl App {
             edit.focus(field != Field::Note);
         } else if renewed {
             edit.set_text(&text);
-            edit.select(matches!(field, Field::Target | Field::Count | Field::Max | Field::Goal));
+            edit.select(field.is_number());
         }
     }
 }
@@ -1553,7 +1619,7 @@ mod tests {
     use crate::file::tests::Folder;
     use homework_core::presets::PRESETS;
     use homework_core::stamina::Stamina;
-    use homework_core::{AppData, Game, Language, SyncCheckpoint, Task, TaskKind};
+    use homework_core::{Game, Language, SyncCheckpoint, Task, TaskKind};
 
     /// 창을 보이거나 트레이에 넣지 않고 만든 위젯.
     fn app(store: &Store) -> App {
@@ -2002,5 +2068,134 @@ mod tests {
         app.screen.perform(Action::ToggleCompact);
         send(&mut app, Event::Input(Input::Leave));
         assert_eq!(app.layer.window.area(), low);
+    }
+
+    /// 연결할 수 없는 주소라 서버의 대답은 오지 않는다.
+    fn offline() -> SyncSettings {
+        let text = |text: &str| Some(text.to_owned());
+        SyncSettings { server_url: text("http://127.0.0.1:1"), user_id: text("me"), token: text("token") }
+    }
+
+    fn named(id: &str) -> Game {
+        let task = |id: &str| Task { id: id.into(), name: id.into(), ..Task::default() };
+        Game {
+            id: id.into(), name: id.into(), tasks: vec![task("하나"), task("둘"), task("셋")], ..Game::default()
+        }
+    }
+
+    #[test]
+    fn 파일이_다른_계정의_것이면_보관하고_그_계정으로_바꾼다() {
+        let (folder, store) = Folder::new();
+        let base = |id: &str| Some(SyncCheckpoint { server_id: id.into(), games: vec![named("g")] });
+        let mut data = AppData { games: vec![named("g")], sync_base: base("old"), ..AppData::default() };
+        store.save(&mut data, None).unwrap();
+        offline().save(store.path()).unwrap();
+        let mut app = app(&store);
+        app.start_sync();
+        app.screen.state.check("하나");
+        app.settle();
+        let wrong = |is_new| News::WrongAccount { account: "new".into(), is_new, templates: None };
+        // 늦게 온 소식은 버린다.
+        app.hear(app.link_id - 1, wrong(false));
+        assert_eq!(app.screen.state.data.games.len(), 1);
+
+        // 보관하지 못하면 아무것도 바꾸지 않고, 되풀이하지 않게 다시 연결하지도 않는다.
+        let shelf = folder.path().join("data.account-old.json");
+        std::fs::create_dir(&shelf).unwrap();
+        app.hear(app.link_id, wrong(false));
+        assert!(app.link.is_none() && app.screen.state.sync.state == SyncState::Offline);
+        assert_eq!(app.screen.state.data.sync_base, base("old"));
+        assert_eq!(SyncSettings::load(store.path()).unwrap().token.as_deref(), Some("token"));
+        std::fs::remove_dir(&shelf).unwrap();
+
+        app.start_sync();
+        app.hear(app.link_id, wrong(true));
+        app.settle();
+        let state = &app.screen.state;
+        assert!(state.data.games.is_empty() && state.data.sync_base.as_ref().unwrap().server_id == "new");
+        assert!(app.link.is_some() && matches!(&app.desk, Some(desk) if matches!(desk.dialog.form, Form::Presets(_))));
+        assert_eq!(app.settings.token.as_deref(), Some("token"));
+        // 보내지 못한 체크까지 보관한다.
+        let kept = Store::new(shelf).unwrap().load().unwrap().0;
+        assert_eq!((kept.games[0].tasks[0].count, kept.sync_base), (1, base("old")));
+        assert!(store.reload().unwrap().0.games.is_empty());
+
+        // 그 사이 파일이 바로잡혔으면 다시 맞추기만 한다.
+        app.close_form();
+        app.screen.state.adopt(vec![named("n")], base("new"));
+        app.hear(app.link_id, wrong(false));
+        assert!(app.link.is_some() && app.screen.state.game("n").is_some());
+    }
+
+    #[test]
+    fn 맞추는_사이에_고친_것을_답_위에_얹는다() {
+        let (_folder, store) = Folder::new();
+        store.save(&mut AppData { games: vec![named("g")], ..AppData::default() }, None).unwrap();
+        let mut app = app(&store);
+        app.screen.state.check("하나");
+        app.connect("http://127.0.0.1:1", "token");
+        let answer = |games: &[Game]| {
+            let base = Some(SyncCheckpoint { server_id: "s".into(), games: games.to_vec() });
+            Box::new(AppData { games: games.to_vec(), sync_base: base, ..AppData::default() })
+        };
+        let hear = |app: &mut App, version, sent: &[Game], data: &[Game]| {
+            app.hear(app.link_id, News::Synced { version, sent: sent.to_vec(), data: answer(data), changed: true });
+            app.settle();
+        };
+        // 보낸 체크를 되돌리고, 노트를 적고, 숙제를 지웠다. 그 사이 다른 기기는 이름을 바꾸고 하나를 더했다.
+        let (version, sent) = (app.screen.state.version, app.screen.state.data.games.clone());
+        app.screen.state.undo();
+        app.screen.state.update_task("둘", |task| task.note = Some("메모".into()));
+        app.screen.state.remove_task("셋");
+        let mut remote = sent.clone();
+        remote[0].name = "서버".into();
+        remote[0].tasks.push(Task { id: "넷".into(), name: "넷".into(), ..Task::default() });
+        hear(&mut app, version, &sent, &remote);
+        let game = app.screen.state.game("g").unwrap();
+        let tasks: Vec<_> = game.tasks.iter().map(|t| (t.id.as_str(), t.count, t.note.as_deref())).collect();
+        assert_eq!(tasks, [("하나", 0, None), ("둘", 0, Some("메모")), ("넷", 0, None)]);
+        assert!(game.name == "서버" && game.tasks[1].note_edited);
+        assert_eq!(app.screen.state.data.sync_base.as_ref().unwrap().games, remote);
+        assert_eq!(store.reload().unwrap().0, app.screen.state.data);
+
+        // 다른 기기에서 바꾼 것이 없었으면 되돌리기 기록도 남는다.
+        let (version, sent) = (app.screen.state.version, app.screen.state.data.games.clone());
+        app.screen.state.check("둘");
+        let mine = app.screen.state.data.games.clone();
+        hear(&mut app, version, &sent, &sent);
+        assert!(app.screen.state.can_undo() && app.screen.state.data.games == mine);
+        app.screen.state.undo();
+        assert_eq!(app.screen.state.task("둘").unwrap().count, 0);
+
+        // 고친 것이 없으면 전처럼 답을 그대로 받아들인다.
+        let (version, sent) = (app.screen.state.version, app.screen.state.data.games.clone());
+        hear(&mut app, version, &sent, &remote);
+        assert!(app.screen.state.data.games == remote && app.screen.state.sync.state == SyncState::Synced);
+    }
+
+    #[test]
+    fn 기준점까지_바뀐_파일을_읽으면_새로_연결한다() {
+        let (_folder, store) = Folder::new();
+        store.save(&mut AppData { games: vec![named("g")], ..AppData::default() }, None).unwrap();
+        offline().save(store.path()).unwrap();
+        let mut app = app(&store);
+        app.start_sync();
+        let before = app.link_id;
+        // 숙제만 바뀐 것은 이어서 맞춘다.
+        let mut theirs = store.reload().unwrap().0;
+        theirs.games[0].name = "고침".into();
+        store.save(&mut theirs, None).unwrap();
+        app.file.check(&mut app.screen.state).unwrap();
+        app.settle();
+        assert_eq!(app.link_id, before);
+        // 백업을 되돌리면 보내던 것의 답을 그 위에 얹지 않는다.
+        theirs.sync_base = Some(SyncCheckpoint { server_id: "s".into(), games: vec![] });
+        store.save(&mut theirs, None).unwrap();
+        app.file.check(&mut app.screen.state).unwrap();
+        app.settle();
+        assert!(app.link_id > before && app.link.is_some());
+        let late = News::Synced { version: 0, sent: vec![], data: Box::default(), changed: true };
+        app.hear(before, late);
+        assert_eq!(app.screen.state.data.games, theirs.games);
     }
 }

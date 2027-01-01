@@ -1,15 +1,23 @@
-//! 밖에서 조사하거나 자동으로 모은 일정을 한꺼번에 넣는다. 명령줄 도구와 서버가 같은 형식을 쓴다.
+//! 밖에서 조사하거나 자동으로 모은 일정과 숙제를 한꺼번에 넣는다. 명령줄 도구와 서버가 같은 형식을 쓴다.
 //!
-//! `{"events":[{"preset":"galaxy","key":"ev-2026-winter","name":"겨울 이벤트",
+//! `{"events":[{"preset":"galaxy","key":"ak-2026-winter","name":"겨울 이벤트",
 //! "start":"2026-12-17","end":"2027-01-07","time":"04:00","url":"https://…"}]}`
 //!
 //! 시작하고 끝나는 시각이 다르면 `startTime`과 `endTime`을 적는다. `time`은 `startTime`의 다른 이름이다.
 //! 키가 같은 숙제는 고치고 없으면 시즌 숙제로 추가한다. 적지 않은 항목은 그대로 두므로
 //! 사용자가 바꾼 중요/부가, 목표 횟수, 순서, 체크는 다시 가져와도 유지된다.
 //!
-//! 내 목록에 넣는 `apply`와 모두가 함께 쓰는 템플릿에 넣는 `apply_to_templates`가 있다.
+//! 기간이 없는 숙제는 키 대신 이름으로 찾는다. 이름이 같은 숙제는 고치고 없으면 추가하며, 새 숙제에는 주기가 필요하다.
+//!
+//! `{"tasks":[{"preset":"harbor","name":"주간 보스","kind":"Weekly","target":3,"weekday":"Friday","note":"…"}]}`
+//!
+//! 초기화보다 먼저 입장이 막히면 `cutoff`에 몇 분 전인지 적는다.
+//!
+//! 내 목록에 넣는 `apply`, `apply_tasks`와 모두가 함께 쓰는 템플릿에 넣는 `apply_to_templates`,
+//! `apply_tasks_to_templates`가 있다. 하나라도 잘못되면 아무것도 넣지 않는다.
 
 use crate::json::Json;
+use crate::model::{TaskKind, Weekday};
 use crate::ops::{EventPut, Homework, Result, TaskOptions};
 use crate::templates::Templates;
 use crate::time::DateTime;
@@ -18,12 +26,55 @@ use serde::Serialize;
 
 pub const MAX_EVENTS: usize = 500;
 
-const ALLOWED: [&str; 12] =
-    ["game", "preset", "key", "name", "start", "end", "time", "startTime", "endTime", "url", "optional", "target"];
+/// 파일 하나에 든 것의 모양.
+struct Shape {
+    list: &'static str,
+    /// 하나를 가리키는 항목. 꼭 있어야 한다.
+    id: &'static str,
+    missing: &'static str,
+    /// 오류의 주어
+    label: &'static str,
+    allowed: &'static [&'static str],
+}
+
+const EVENTS: Shape = Shape {
+    list: "events",
+    id: "key",
+    missing: "key가 필요합니다.",
+    label: "일정은",
+    allowed: &[
+        "game",
+        "preset",
+        "key",
+        "name",
+        "start",
+        "end",
+        "time",
+        "startTime",
+        "endTime",
+        "url",
+        "video",
+        "note",
+        "optional",
+        "target",
+    ],
+};
+
+const TASKS: Shape = Shape {
+    list: "tasks",
+    id: "name",
+    missing: "name이 필요합니다.",
+    label: "숙제는",
+    allowed: &[
+        "game", "preset", "name", "kind", "optional", "target", "time", "weekday", "day", "cutoff", "anchor", "url",
+        "video", "note",
+    ],
+};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct ImportItem {
+    /// 일정은 키, 숙제는 이름
     pub key: String,
     pub game_id: String,
     pub id: String,
@@ -48,11 +99,28 @@ pub struct ImportResult {
 }
 
 pub fn apply(ops: &mut Homework, root: &Json, now: DateTime) -> Result<ImportResult> {
-    ops.edit_games(|draft| apply_entries(draft, root, now))
+    ops.edit_games(|draft| {
+        apply_to_games(draft, root, &EVENTS, |ops, game, key, entry| {
+            ops.put_event(game, key, |current| entry.merge(current), now)
+        })
+    })
 }
 
-fn apply_entries(ops: &mut Homework, root: &Json, now: DateTime) -> Result<ImportResult> {
-    each(root, |entry, key, result| {
+pub fn apply_tasks(ops: &mut Homework, root: &Json, now: DateTime) -> Result<ImportResult> {
+    ops.edit_games(|draft| {
+        apply_to_games(draft, root, &TASKS, |ops, game, name, entry| {
+            ops.put_task(game, name, |current| entry.task(current), now)
+        })
+    })
+}
+
+fn apply_to_games(
+    ops: &mut Homework,
+    root: &Json,
+    shape: &Shape,
+    put: impl Fn(&mut Homework, &str, &str, &Entry) -> Result<EventPut>,
+) -> Result<ImportResult> {
+    each(root, shape, |entry, key, result| {
         let (game, preset) = (entry.text("game")?, entry.text("preset")?);
         // 사용자가 추가하지 않았거나 지운 게임의 일정은 실패로 보지 않고 건너뛴다.
         let (found, reason) = match (game, preset) {
@@ -64,7 +132,8 @@ fn apply_entries(ops: &mut Homework, root: &Json, now: DateTime) -> Result<Impor
             result.skip(key, reason);
             return Ok(());
         };
-        let put = ops.put_event(&game_id, key, |current| entry.merge(current), now)?;
+        result.check_once(shape, key, &game_id)?;
+        let put = put(ops, &game_id, key, entry)?;
         result.record(key, game_id, put);
         Ok(())
     })
@@ -72,8 +141,27 @@ fn apply_entries(ops: &mut Homework, root: &Json, now: DateTime) -> Result<Impor
 
 /// 템플릿의 이벤트로 넣는다. 게임은 `preset`으로만 정한다. 결과의 게임 ID는 템플릿 ID, 숙제 ID는 키다.
 pub fn apply_to_templates(templates: &mut Templates, root: &Json, now: DateTime) -> Result<ImportResult> {
+    edit_templates(templates, root, &EVENTS, |draft, id, key, entry| {
+        draft.put_event(id, key, |current| entry.merge(current), now)
+    })
+}
+
+/// 템플릿의 숙제로 넣는다. 결과의 숙제 ID는 템플릿 숙제의 ID다.
+pub fn apply_tasks_to_templates(templates: &mut Templates, root: &Json, now: DateTime) -> Result<ImportResult> {
+    edit_templates(templates, root, &TASKS, |draft, id, name, entry| {
+        draft.put_task(id, name, |current| entry.task(current), now).map(Some)
+    })
+}
+
+/// `put`이 None을 돌려주면 이미 끝나서 넣지 않은 것이다.
+fn edit_templates(
+    templates: &mut Templates,
+    root: &Json,
+    shape: &Shape,
+    put: impl Fn(&mut Templates, &str, &str, &Entry) -> Result<Option<EventPut>>,
+) -> Result<ImportResult> {
     let mut draft = templates.clone();
-    let result = each(root, |entry, key, result| {
+    let result = each(root, shape, |entry, key, result| {
         let (None, Some(id)) = (entry.text("game")?, entry.text("preset")?) else {
             return invalid("템플릿에 넣을 때는 preset을 지정하세요.");
         };
@@ -81,7 +169,8 @@ pub fn apply_to_templates(templates: &mut Templates, root: &Json, now: DateTime)
             result.skip(key, format!("프리셋 '{id}'을 찾을 수 없습니다."));
             return Ok(());
         }
-        match draft.put_event(id, key, |current| entry.merge(current), now)? {
+        result.check_once(shape, key, id)?;
+        match put(&mut draft, id, key, entry)? {
             Some(put) => result.record(key, id.to_owned(), put),
             None => result.skip(key, "이미 끝난 일정입니다.".into()),
         }
@@ -92,6 +181,15 @@ pub fn apply_to_templates(templates: &mut Templates, root: &Json, now: DateTime)
 }
 
 impl ImportResult {
+    /// 숙제는 이름으로 찾으므로, 파일에 같은 것이 또 있으면 잘못 적은 것이다.
+    fn check_once(&self, shape: &Shape, key: &str, game_id: &str) -> Result<()> {
+        let same = |item: &ImportItem| item.key == key.trim() && item.game_id == game_id;
+        if shape.list == TASKS.list && self.items.iter().any(same) {
+            return invalid("같은 숙제가 파일에 두 번 있습니다.");
+        }
+        Ok(())
+    }
+
     fn skip(&mut self, key: &str, reason: String) {
         self.skipped.push(ImportSkip { key: key.to_owned(), reason });
     }
@@ -107,24 +205,31 @@ impl ImportResult {
     }
 }
 
-/// 일정을 하나씩 `put`에 넘긴다. 실패하면 몇 번째인지 덧붙인다.
-fn each(root: &Json, mut put: impl FnMut(&Entry, &str, &mut ImportResult) -> Result<()>) -> Result<ImportResult> {
+/// 하나씩 `put`에 넘긴다. 실패하면 몇 번째인지 덧붙인다.
+fn each(
+    root: &Json,
+    shape: &Shape,
+    mut put: impl FnMut(&Entry, &str, &mut ImportResult) -> Result<()>,
+) -> Result<ImportResult> {
     let list = match root {
         Json::Object(fields) => match &fields[..] {
-            [(name, Json::Array(list))] if name == "events" => list,
-            _ => return invalid("가져올 일정은 {\"events\":[…]} 형식으로 입력하세요."),
+            [(name, Json::Array(list))] if name == shape.list => Some(list),
+            _ => None,
         },
-        _ => return invalid("가져올 일정은 {\"events\":[…]} 형식으로 입력하세요."),
+        _ => None,
+    };
+    let Some(list) = list else {
+        return invalid(format!("가져올 {} {{\"{}\":[…]}} 형식으로 입력하세요.", shape.label, shape.list));
     };
     if list.len() > MAX_EVENTS {
-        return invalid(format!("일정은 한 번에 {MAX_EVENTS}개까지 가져올 수 있습니다."));
+        return invalid(format!("{} 한 번에 {MAX_EVENTS}개까지 가져올 수 있습니다.", shape.label));
     }
     let mut result = ImportResult::default();
     for (index, entry) in list.iter().enumerate() {
-        let mut place = format!("events[{index}]");
+        let mut place = format!("{}[{index}]", shape.list);
         let mut read = || {
-            let entry = Entry::read(entry)?;
-            let Some(key) = entry.text("key")? else { return invalid("key가 필요합니다.") };
+            let entry = Entry::read(entry, shape)?;
+            let Some(key) = entry.text(shape.id)? else { return invalid(shape.missing) };
             place += &format!(" '{key}'");
             put(&entry, key, &mut result)
         };
@@ -136,10 +241,12 @@ fn each(root: &Json, mut put: impl FnMut(&Entry, &str, &mut ImportResult) -> Res
 struct Entry<'a>(&'a [(String, Json)]);
 
 impl<'a> Entry<'a> {
-    fn read(entry: &'a Json) -> Result<Self> {
-        let Json::Object(fields) = entry else { return invalid("일정은 객체로 입력하세요.") };
+    fn read(entry: &'a Json, shape: &Shape) -> Result<Self> {
+        let Json::Object(fields) = entry else {
+            return invalid(format!("{} 객체로 입력하세요.", shape.label));
+        };
         for (i, (name, _)) in fields.iter().enumerate() {
-            if !ALLOWED.contains(&name.as_str()) || fields[..i].iter().any(|(other, _)| other == name) {
+            if !shape.allowed.contains(&name.as_str()) || fields[..i].iter().any(|(other, _)| other == name) {
                 return invalid(format!("잘못되었거나 중복된 항목 '{name}'입니다."));
             }
         }
@@ -167,6 +274,22 @@ impl<'a> Entry<'a> {
         self.text(name)?.map(|text| DateTime::parse_day(text).map_or_else(|| bad(name), Ok)).transpose()
     }
 
+    fn number(&self, name: &str) -> Result<Option<i32>> {
+        match self.get(name) {
+            None | Some(Json::Null) => Ok(None),
+            Some(value) => value.as_i32().map_or_else(|| bad(name), |number| Ok(Some(number))),
+        }
+    }
+
+    /// 이름으로 찾은 숙제(없으면 None)에 적은 항목만 얹는다.
+    fn task(&self, current: Option<TaskOptions>) -> Result<TaskOptions> {
+        match current {
+            Some(current) => self.merge(current),
+            None if self.get("kind").is_none() => invalid("새 숙제에는 kind가 필요합니다."),
+            None => self.merge(TaskOptions::new("", TaskKind::Daily)),
+        }
+    }
+
     fn merge(&self, mut o: TaskOptions) -> Result<TaskOptions> {
         for (name, value) in self.0 {
             let owned = |name| Ok(self.text(name)?.map(str::to_owned));
@@ -178,6 +301,20 @@ impl<'a> Entry<'a> {
                 "startTime" => o.reset_time_override = owned("startTime")?,
                 "endTime" => o.end_time_override = owned("endTime")?,
                 "url" => o.source_url = owned("url")?,
+                "video" => o.video = owned("video")?,
+                "note" => o.note = owned("note")?,
+                "kind" => {
+                    let kind = self.text("kind")?.and_then(TaskKind::from_name);
+                    o.kind = kind.map_or_else(|| bad("kind"), Ok)?;
+                }
+                "weekday" => {
+                    let day = self.text("weekday")?;
+                    let day = day.map(|day| Weekday::from_name(day).map_or_else(|| bad("weekday"), Ok));
+                    o.reset_weekday = day.transpose()?;
+                }
+                "day" => o.reset_day = self.number("day")?,
+                "cutoff" => o.cutoff_minutes = self.number("cutoff")?,
+                "anchor" => o.biweekly_anchor = self.day("anchor")?,
                 "optional" => match value {
                     Json::Bool(optional) => o.is_optional = *optional,
                     _ => return bad("optional"),

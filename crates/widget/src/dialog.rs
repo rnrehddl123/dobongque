@@ -350,6 +350,28 @@ mod tests {
     }
 
     #[test]
+    fn 요일은_누르고_날짜는_적는다() {
+        use homework_core::Weekday;
+        let mut desk = Desk::new(|state| Form::Task(TaskForm::edit(state, "t").unwrap()));
+        let places = |desk: &Desk, action| desk.dialog.frame.place(&Action::Form(action)).is_some();
+        assert!(!places(&desk, FormAction::Type(Field::Day)));
+        desk.click(FormAction::TaskWeekday(Some(Weekday::Sunday)));
+        desk.click(FormAction::TaskWeekday(None));
+        desk.click(FormAction::TaskWeekday(Some(Weekday::Friday)));
+        desk.click(FormAction::Kind(TaskKind::Monthly));
+        assert!(!places(&desk, FormAction::TaskWeekday(None)));
+        desk.click(FormAction::Type(Field::Day));
+        desk.press(Key::Up);
+        assert!(desk.dialog.take_renewed() && desk.text(Field::Day) == "2");
+        desk.dialog.typed("40".into());
+        assert_eq!(desk.press(Key::Enter), Outcome::Focus(Field::Day));
+        desk.dialog.typed("15".into());
+        assert_eq!(desk.press(Key::Enter), Outcome::Close);
+        let task = &desk.state.game("g").unwrap().tasks[0];
+        assert_eq!((task.kind, task.reset_day, task.reset_weekday), (TaskKind::Monthly, Some(15), None));
+    }
+
+    #[test]
     fn 행동력_버튼을_누르면_적던_칸이_바뀐다() {
         let mut desk = Desk::new(|state| {
             let mut state = State::new(state.data.clone(), state.now);

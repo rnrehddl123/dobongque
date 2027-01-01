@@ -9,7 +9,7 @@ use crate::icon;
 use crate::ics;
 use crate::ids::{ensure_ids, fresh_id};
 use crate::launch;
-use crate::model::{AppData, Game, Language, OPACITY, SeasonPhase, Task, TaskKind, Theme, Weekday};
+use crate::model::{AppData, CUTOFF, Game, Language, OPACITY, SeasonPhase, Task, TaskKind, Theme, Weekday};
 use crate::note::{self, MAX_NOTE};
 use crate::presets::{self, GamePreset, TaskPreset};
 use crate::removed::{Removed, put_back, take_ended};
@@ -18,6 +18,7 @@ use crate::templates::Templates;
 use crate::time::{DAY, DateTime, HOUR, format_time, parse_time};
 use crate::{Invalid, invalid};
 use serde::Serialize;
+use std::collections::HashSet;
 
 pub type Result<T> = std::result::Result<T, Invalid>;
 
@@ -30,6 +31,8 @@ pub struct GameOptions {
     pub biweekly_anchor: Option<DateTime>,
     pub collapsed: bool,
     pub paused: bool,
+    /// `Game::paused_until`. 새로 정하면 쉬게 하고, 그대로 둔 채 `paused`만 끄면 함께 지운다.
+    pub paused_until: Option<DateTime>,
     pub muted: bool,
     pub preset_id: Option<String>,
     /// `Game::icon`. 템플릿에는 쓰지 않는다.
@@ -66,6 +69,7 @@ impl From<&Game> for GameOptions {
             biweekly_anchor: g.biweekly_anchor,
             collapsed: g.collapsed,
             paused: g.paused,
+            paused_until: g.paused_until,
             muted: g.muted,
             preset_id: g.preset_id.clone(),
             icon: g.icon.clone(),
@@ -81,6 +85,10 @@ pub struct TaskOptions {
     pub target: i32,
     pub reset_time_override: Option<String>,
     pub biweekly_anchor: Option<DateTime>,
+    pub reset_weekday: Option<Weekday>,
+    pub reset_day: Option<i32>,
+    /// `Task::cutoff_minutes`. 시즌이면 저장할 때 지운다.
+    pub cutoff_minutes: Option<i32>,
     pub start_date: Option<DateTime>,
     pub end_date: Option<DateTime>,
     pub end_time_override: Option<String>,
@@ -106,6 +114,17 @@ impl TaskOptions {
             return invalid(tr!(
                 "숙제 초기화 시각은 00:00~23:59로 입력하세요.",
                 "Enter the task's reset time from 00:00 to 23:59."
+            ));
+        }
+        if self.reset_day.is_some_and(|day| !(1..=31).contains(&day)) {
+            return invalid(tr!("월간 초기화 날짜는 1~31로 입력하세요.", "Enter the monthly reset date from 1 to 31."));
+        }
+        if self.cutoff_minutes.is_some_and(|minutes| !CUTOFF.contains(&minutes)) {
+            return invalid(trf!(
+                "입장 마감은 초기화 {}~{}분 전으로 입력하세요.",
+                "Enter the entry cutoff as {} to {} minutes before the reset.",
+                CUTOFF.start(),
+                CUTOFF.end()
             ));
         }
         if self.end_time_override.as_deref().is_some_and(|t| parse_time(t).is_none()) {
@@ -171,6 +190,7 @@ impl TaskOptions {
             name: trim(self.name),
             reset_time_override: normalize_time(self.reset_time_override),
             biweekly_anchor: self.biweekly_anchor.map(DateTime::date),
+            cutoff_minutes: self.cutoff_minutes.filter(|_| self.kind != TaskKind::Season),
             start_date: self.start_date.map(DateTime::date),
             end_date: self.end_date.map(DateTime::date),
             end_time_override: normalize_time(self.end_time_override),
@@ -190,6 +210,9 @@ impl TaskOptions {
         task.target = o.target;
         task.reset_time_override = o.reset_time_override;
         task.biweekly_anchor = o.biweekly_anchor;
+        task.reset_weekday = o.reset_weekday;
+        task.reset_day = o.reset_day;
+        task.cutoff_minutes = o.cutoff_minutes;
         task.start_date = o.start_date;
         task.end_date = o.end_date;
         task.end_time_override = o.end_time_override;
@@ -209,6 +232,9 @@ impl From<&Task> for TaskOptions {
             target: t.target,
             reset_time_override: t.reset_time_override.clone(),
             biweekly_anchor: t.biweekly_anchor,
+            reset_weekday: t.reset_weekday,
+            reset_day: t.reset_day,
+            cutoff_minutes: t.cutoff_minutes,
             start_date: t.start_date,
             end_date: t.end_date,
             end_time_override: t.end_time_override.clone(),
@@ -347,7 +373,7 @@ impl SeasonEvent<'_> {
     }
 }
 
-/// 키로 넣은 일정 하나의 처리 결과.
+/// 키로 넣은 일정이나 이름으로 넣은 숙제 하나의 처리 결과.
 #[derive(Debug, PartialEq)]
 pub struct EventPut {
     pub task_id: String,
@@ -487,7 +513,7 @@ impl<'a> Homework<'a> {
         Ok(self.push(game))
     }
 
-    /// 프리셋에서 고른 숙제만 넣는다. 연결된 게임이 없으면 만들고, 있으면 빠진 숙제만 더한다.
+    /// 프리셋에서 고른 숙제만 넣는다. 연결된 게임이 없으면 만들고, 있으면 빠진 숙제만 더한다. 쉬던 게임이면 꺼낸다.
     pub fn add_preset_tasks(&mut self, preset_id: &str, names: &[String]) -> Result<&Game> {
         let preset = self.templates.find(preset_id)?;
         if names.is_empty() {
@@ -508,8 +534,13 @@ impl<'a> Homework<'a> {
         let new: Vec<_> = new.collect();
         // 템플릿과 초기화 시각이 다른 게임일 수 있다. 하나라도 맞지 않으면 아무것도 넣지 않는다.
         new.iter().try_for_each(|task| check_event(game, task))?;
+        let added = !new.is_empty();
         for task in new {
             append(&mut self.data.games[index], task);
+        }
+        if added {
+            let game = &mut self.data.games[index];
+            (game.paused, game.paused_until) = (false, None);
         }
         ensure_ids(&mut self.data.games, None);
         self.see_template(&id)
@@ -537,7 +568,7 @@ impl<'a> Homework<'a> {
 
     pub fn codes(&self, game_id: Option<&str>, unused_only: bool, now: DateTime) -> Result<Vec<GameCode<'_>>> {
         let templates = self.templates;
-        let codes = self.select(game_id)?.into_iter().flat_map(|game| {
+        let codes = self.select(game_id, now)?.into_iter().flat_map(|game| {
             templates.codes(game, now).map(move |code| GameCode {
                 game_id: &game.id,
                 game_name: &game.name,
@@ -586,6 +617,9 @@ impl<'a> Homework<'a> {
             Some(id) => self.check_preset(id)?.latest(),
             None => game.template_seen,
         };
+        // 쉬던 게임을 꺼낼 때 전에 정한 날이 남아 다시 쉬게 되지 않도록, 새로 정한 날만 쉬라는 뜻으로 본다.
+        let until = options.paused_until.map(DateTime::date);
+        let paused = options.paused || until.is_some() && until != game.paused_until.map(DateTime::date);
         Ok(Game {
             template_seen,
             name: options.name.trim().to_owned(),
@@ -594,7 +628,8 @@ impl<'a> Homework<'a> {
             monthly_reset_time: normalize_time(options.monthly_reset_time),
             biweekly_anchor: options.biweekly_anchor.map(DateTime::date),
             collapsed: options.collapsed,
-            paused: options.paused,
+            paused,
+            paused_until: until.filter(|_| paused),
             muted: options.muted,
             preset_id: options.preset_id,
             icon: options.icon,
@@ -641,6 +676,7 @@ impl<'a> Homework<'a> {
         check_key(&self.data.games[index], None, options.source_key.as_deref())?;
         let mut task = Task { id: fresh_id(&self.data.games), ..Task::default() };
         options.apply(&mut task);
+        (task.note_edited, task.video_edited) = (task.note.is_some(), task.video.is_some());
         let at = append(&mut self.data.games[index], task);
         Ok(&self.data.games[index].tasks[at])
     }
@@ -656,18 +692,18 @@ impl<'a> Homework<'a> {
             check_key(game, Some(t), key)?;
         }
         let moved = game.tasks[t].is_optional != options.is_optional;
-        let retarget = game.tasks[t].target != options.target;
-        // 직접 목표를 바꾸면 기존 주기에 실제로 채운 횟수만 새 목표로 가져온다.
-        let count = clock::current_count(game, &game.tasks[t], now);
-        let task = &mut game.tasks[t];
-        options.apply(task);
-        if retarget {
-            clock::set_count(task, count, now);
-        }
+        let mut task = game.tasks.remove(t);
+        let (target, note, video) = (task.target, task.note.clone(), task.video.clone());
+        options.apply(&mut task);
+        // 지운 것도 직접 고친 것이다.
+        task.note_edited |= task.note != note;
+        task.video_edited |= task.video != video;
+        // 목표를 바꾸면 새 요일과 날짜로 보아 이번 주기에 실제로 채운 횟수만 새 목표로 가져온다.
+        clock::retarget(game, &mut task, target, now);
         let at = if moved {
-            let task = game.tasks.remove(t);
             append(game, task)
         } else {
+            game.tasks.insert(t, task);
             t
         };
         Ok(&self.data.games[g].tasks[at])
@@ -687,7 +723,16 @@ impl<'a> Homework<'a> {
         if key.is_empty() {
             return invalid("일정 키가 필요합니다.");
         }
-        let existing = game.tasks.iter().find(|t| t.source_key.as_deref() == Some(key));
+        let same = || game.tasks.iter().filter(|t| t.source_key.as_deref() == Some(key));
+        let existing = same().find(|t| t.kind == TaskKind::Season);
+        // 일정을 다른 주기로 바꾼 숙제에는 키가 남는다. 이제 일정이 아니므로 덮어쓰지 않는다.
+        if let (None, Some(other)) = (existing, same().next()) {
+            return invalid(trf!(
+                "키 '{key}'가 일정이 아닌 숙제 '{}'에 남아 있습니다. 그 숙제의 키를 지우거나 시즌으로 바꾼 뒤 넣으세요.",
+                "The key '{key}' is still on '{}', which isn't an event. Clear that task's key or make it seasonal first.",
+                other.name
+            ));
+        }
         let task_id = existing.map(|t| t.id.clone());
         let before = existing.map_or_else(
             || TaskOptions { source_key: Some(key.into()), ..TaskOptions::new("", TaskKind::Season) },
@@ -708,6 +753,39 @@ impl<'a> Homework<'a> {
         Ok(EventPut { task_id, created: false, changed })
     }
 
+    /// 이름이 같은 숙제가 있으면 고치고 없으면 추가한다. 어느 숙제인지 분명하지 않으면 거부한다.
+    /// `edit`는 현재 설정(새 숙제는 None)을 받아 바꿀 부분만 바꾼 설정을 돌려준다. 이름은 바꾸지 않는다.
+    pub fn put_task(
+        &mut self,
+        game_id: &str,
+        name: &str,
+        edit: impl FnOnce(Option<TaskOptions>) -> Result<TaskOptions>,
+        now: DateTime,
+    ) -> Result<EventPut> {
+        let name = name.trim();
+        let mut same = self.game(game_id)?.tasks.iter().filter(|t| t.name == name);
+        let existing = same.next();
+        if same.next().is_some() {
+            return invalid("이 게임에 이름이 같은 숙제가 둘 이상 있습니다. 하나만 남기거나 이름을 바꾼 뒤 넣으세요.");
+        }
+        if existing.is_some_and(|t| t.source_key.is_some()) {
+            return invalid("이름이 같은 일정이 이미 있습니다. 키가 있는 일정은 일정 가져오기로 고치세요.");
+        }
+        let before = existing.map(|t| (t.id.clone(), TaskOptions::from(t)));
+        let options = edit(before.as_ref().map(|(_, options)| options.clone()))?;
+        options.validate()?;
+        let options = TaskOptions { name: name.into(), ..options }.normalize();
+        let Some((task_id, before)) = before else {
+            let task_id = self.add_task(game_id, options)?.id.clone();
+            return Ok(EventPut { task_id, created: true, changed: true });
+        };
+        let changed = options != before;
+        if changed {
+            self.update_task(&task_id, options, now)?;
+        }
+        Ok(EventPut { task_id, created: false, changed })
+    }
+
     pub fn remove_task(&mut self, id: &str) -> Result<Removed> {
         let (game, index) = self.task_index(id)?;
         let game = &mut self.data.games[game];
@@ -715,15 +793,30 @@ impl<'a> Homework<'a> {
     }
 
     pub fn remove_ended(&mut self, game_id: Option<&str>, now: DateTime) -> Result<Vec<Removed>> {
-        self.select(game_id)?;
+        self.select(game_id, now)?;
         Ok(take_ended(&mut self.data.games, game_id, now))
     }
 
-    /// 지운 숙제를 되살린다. 하나라도 넣을 수 없으면 모두 그대로 둔다.
+    /// 지운 숙제를 되살린다. 하나라도 넣을 수 없으면 모두 그대로 둔다. 지운 뒤에 게임의 시각이 바뀌었거나 같은 일정을
+    /// 다시 넣었을 수 있으므로 지금 게임에 견주어 본다.
     pub fn restore(&mut self, removed: Vec<Removed>) -> Result<()> {
-        for item in &removed {
-            self.game_index(&item.game_id)?;
-            TaskOptions::from(&item.task).validate()?;
+        let (mut ids, mut keys) = (HashSet::new(), HashSet::new());
+        for Removed { game_id, task, .. } in &removed {
+            let game = self.game(game_id)?;
+            if task.id.trim().is_empty() {
+                return invalid(tr!("되살릴 숙제 ID가 비어 있습니다.", "The task ID to restore is missing."));
+            }
+            TaskOptions::from(task).validate()?;
+            check_event(game, task)?;
+            let key = task.source_key.as_deref().map(str::trim);
+            check_key(game, None, key)?;
+            if !ids.insert(task.id.as_str()) || key.is_some_and(|key| !keys.insert((game_id.as_str(), key))) {
+                return invalid(trf!(
+                    "되살릴 목록에 '{}' 숙제가 두 번 있습니다.",
+                    "'{}' appears twice in the list to restore.",
+                    task.name
+                ));
+            }
         }
         put_back(&mut self.data.games, removed);
         Ok(())
@@ -798,16 +891,16 @@ impl<'a> Homework<'a> {
         Ok(self.settings())
     }
 
-    /// 게임을 주지 않으면 잠시 쉬는 게임은 뺀다.
-    fn select(&self, game_id: Option<&str>) -> Result<Vec<&Game>> {
+    /// 게임을 주지 않으면 지금 쉬는 게임은 뺀다.
+    fn select(&self, game_id: Option<&str>, now: DateTime) -> Result<Vec<&Game>> {
         Ok(match game_id {
-            None => self.games().iter().filter(|game| !game.paused).collect(),
+            None => self.games().iter().filter(|game| !game.is_paused(now)).collect(),
             Some(id) => vec![self.game(id)?],
         })
     }
 
     pub fn status(&self, now: DateTime, game_id: Option<&str>, undone_only: bool) -> Result<Vec<GameProgress<'_>>> {
-        Ok(self.select(game_id)?.into_iter().map(|game| progress(game, now, undone_only)).collect())
+        Ok(self.select(game_id, now)?.into_iter().map(|game| progress(game, now, undone_only)).collect())
     }
 
     /// 달력에 올릴 시즌 숙제를 시작이 빠른 순으로 돌려준다. 달을 지정하면 그 달에 하루라도 걸친 것만 고른다.
@@ -819,7 +912,7 @@ impl<'a> Homework<'a> {
         month: Option<DateTime>,
     ) -> Result<Vec<SeasonEvent<'_>>> {
         let mut events = Vec::new();
-        for game in self.select(game_id)? {
+        for game in self.select(game_id, now)? {
             for t in game.tasks.iter().filter(|t| t.kind == TaskKind::Season) {
                 let (starts, ends) = (clock::season_start(game, t), clock::season_end(game, t));
                 if let Some(first) = month
@@ -859,12 +952,15 @@ impl<'a> Homework<'a> {
 
     /// 남은 일정을 달력 앱이 읽는 iCalendar로 돌려준다.
     pub fn calendar(&self, now: DateTime, game_id: Option<&str>, undone_only: bool) -> Result<String> {
-        Ok(ics::calendar(self.select(game_id)?, undone_only, now))
+        Ok(ics::calendar(self.select(game_id, now)?, undone_only, now))
     }
 }
 
 fn progress(game: &Game, now: DateTime, undone_only: bool) -> GameProgress<'_> {
     let within = |at: Option<DateTime>, limit: i64| at.is_some_and(|at| at.since(now) < limit);
+    let alerts = game.alerts_at(now);
+    // 입장이 마감된 숙제는 더 할 수 없으므로 급하지 않고, 그 게임의 다음 기한을 가리지도 않는다.
+    let limit = |t| Some(clock::effective_deadline(game, t, now)).filter(|at| *at > now && *at != DateTime::MAX);
     let mut tasks: Vec<TaskProgress> = game
         .tasks
         .iter()
@@ -883,7 +979,7 @@ fn progress(game: &Game, now: DateTime, undone_only: bool) -> GameProgress<'_> {
                 target: t.target,
                 done,
                 next_reset: next,
-                urgent: game.alerts() && active && tag && !done && within(next, DAY),
+                urgent: alerts && active && tag && !done && within(limit(t), DAY),
                 active,
                 starts_at: clock::season_start(game, t),
                 ends_at: clock::season_end(game, t),
@@ -895,8 +991,8 @@ fn progress(game: &Game, now: DateTime, undone_only: bool) -> GameProgress<'_> {
         |optional, done| tasks.iter().filter(|t| t.active && t.is_optional == optional && t.done == done).count();
     let (done, remaining, optional_done, optional_remaining) =
         (count(false, true), count(false, false), count(true, true), count(true, false));
-    let undone = tasks.iter().filter(|t| t.active && !t.is_optional && !t.done);
-    let deadline = undone.filter_map(|t| t.next_reset).min();
+    let undone = game.tasks.iter().zip(&tasks).filter(|(_, t)| t.active && !t.is_optional && !t.done);
+    let deadline = undone.filter_map(|(task, _)| limit(task)).min();
     if undone_only {
         tasks.retain(|t| t.active && !t.done);
     }
@@ -908,8 +1004,8 @@ fn progress(game: &Game, now: DateTime, undone_only: bool) -> GameProgress<'_> {
         optional_done,
         optional_remaining,
         deadline,
-        urgent: game.alerts() && within(deadline, 3 * HOUR),
-        paused: game.paused,
+        urgent: alerts && within(deadline, 3 * HOUR),
+        paused: game.is_paused(now),
         muted: game.muted,
         tasks,
     }
@@ -972,6 +1068,7 @@ mod tests {
             biweekly_anchor: Some(NOW),
             collapsed: true,
             paused: true,
+            paused_until: None,
             muted: true,
             preset_id: Some("harbor".into()),
             icon: Some(icon::write(icon::tests::png(128, 128)).unwrap()),

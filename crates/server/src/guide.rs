@@ -66,15 +66,20 @@ pub const GUIDE: Guide = Guide {
     if_match: "고치는 요청에 If-Match: \"버전\"을 붙이면 그 버전일 때만 고칩니다. 숙제는 State의 revision, 템플릿은 State의 \
                templates입니다. 붙이지 않아도 됩니다.",
     game_fields: "name(추가할 때 필수), resetTime, weeklyResetDay(Monday~Sunday), monthlyResetTime|null, \
-                  biweeklyAnchor|null, collapsed, paused(잠시 쉬기. 오늘의 집계와 모든 알림에서 빠짐), muted(목록에는 두고 \
+                  biweeklyAnchor|null, collapsed, paused(잠시 쉬기. 오늘의 집계와 모든 알림에서 빠짐), \
+                  pausedUntil|null(쉬는 게임이 저절로 돌아오는 날. 내일 이후 날짜만 받음), muted(목록에는 두고 \
                   알리지 않음), presetId|null, icon|null(Base64로 적은 24KB, 512×512픽셀 이하의 \
                   PNG나 JPEG. 정사각형 128픽셀을 권함)",
     task_fields: "name(추가할 때 필수), kind(Daily|Weekly|Monthly|Biweekly|Season), optional, target(1 이상), \
-                  resetTimeOverride|null, biweeklyAnchor|null, startDate|null, endDate|null, endTimeOverride|null(시즌 숙제가 \
+                  resetTimeOverride|null, biweeklyAnchor|null, resetWeekday|null(주간 숙제만 다른 요일에 초기화. Monday~Sunday), \
+                  resetDay|null(월간 숙제만 1일이 아닌 날에 초기화. 1~31, 그 날짜가 없는 달은 말일), \
+                  cutoffMinutes|null(초기화보다 먼저 입장이 막히는 숙제의 몇 분 전인지. 1~720, 시즌은 쓰지 않음), \
+                  startDate|null, endDate|null, endTimeOverride|null(시즌 숙제가 \
                   끝나는 시각. 없으면 시작하는 시각과 같음. 종료가 시작보다 늦어야 하며 비운 시작 시각은 게임의 resetTime으로 봄), sourceKey|null, sourceUrl|null, \
                   video|null(공략 영상 등의 http(s) 주소 하나), note|null(1000자까지, 여러 줄과 웹 주소를 섞어 적을 수 있음)",
     template_fields: "name(추가할 때 필수), resetTime, weeklyResetDay, monthlyResetTime|null, biweeklyAnchor|null, note|null",
-    template_task_fields: "name(추가할 때 필수), kind, optional, target(1~999), resetTimeOverride|null, biweeklyAnchor|null",
+    template_task_fields: "name(추가할 때 필수), kind, optional, target(1~999), resetTimeOverride|null, biweeklyAnchor|null, \
+                           resetWeekday|null, resetDay|null, cutoffMinutes|null, sourceUrl|null, video|null, note|null(taskFields와 같음)",
     template_event_fields: "name(추가할 때 필수), startDate|null, endDate(추가할 때 필수), resetTimeOverride|null(시작하고 끝나는 시각), \
                             endTimeOverride|null(끝나는 시각만 따로), \
                             optional, target(1~999), sourceUrl|null, video|null, note|null. 추가할 때는 sourceKey도 받습니다",
@@ -82,7 +87,7 @@ pub const GUIDE: Guide = Guide {
                 보입니다. 이미 가져간 게임은 바뀌지 않으며, 새로 더한 숙제만 그 게임의 newTasks로 알립니다. 이름은 \
                 지우고 다시 만들지 말고 PATCH로 바꿔야 이미 가져간 사람에게 새 숙제로 알리지 않습니다. 기간이 있는 이벤트는 \
                 템플릿의 events에 따로 있고 sourceKey로 구분합니다. 더하면 newTasks로 알리고, 이름, 기간, 주소, 영상, 노트를 \
-                고치면 이미 가져간 숙제에도 옮기되 그 사람이 직접 바꾼 값은 그대로 둡니다. 끝난 이벤트는 저절로 빠집니다.",
+                고치면 이미 가져간 숙제에도 옮기되 그 사람이 직접 바꾼 값은 그대로 둡니다. 기간이 없는 숙제는 영상과 노트만 그렇게 옮깁니다. 끝난 이벤트는 저절로 빠집니다.",
     codes: "리딤코드는 State의 games[].codes에 있습니다. 관리자가 POST /api/presets/{presetId}/codes로 적고, 서버의 sources.json에 \
             적어 둔 목록이 있으면 서버가 한 시간마다 모읍니다. 모은 코드에는 가져온 사이트의 이름(source)이 있고, 적은 코드는 null입니다. \
             verified가 false면 확인되지 않은 코드라 안 될 수 있습니다. 코드를 넣는 것은 사람이 게임이나 url의 페이지에서 하고, \
@@ -113,7 +118,12 @@ pub const GUIDE: Guide = Guide {
         on("GET", "/api/presets", "", "템플릿 배열"),
         on("GET", "/api/presets/{presetId}", "", "템플릿 하나"),
         // 기록
-        on("POST", "/api/tasks/{taskId}/count", r#"{"count":2}"#, "횟수를 정한다. 0은 해제, 목표보다 크면 목표까지"),
+        on(
+            "POST",
+            "/api/tasks/{taskId}/count",
+            r#"{"count":2,"requestId":"…"}"#,
+            "횟수를 정한다. 0은 해제, 목표보다 크면 목표까지. requestId(선택)가 같으면 한 번만 반영한다",
+        ),
         on("POST", "/api/games/{gameId}/complete", "", "중요 숙제만 모두 완료"),
         on("POST", "/api/games/{gameId}/clear", "", "부가와 부분 진행까지 모두 해제"),
         on("POST", "/api/games/{gameId}/mark", r#"{"done":true,"importantOnly":false}"#, "모두 완료하거나 해제"),
@@ -158,13 +168,26 @@ pub const GUIDE: Guide = Guide {
             "POST",
             "/api/events",
             r#"{"events":[{"preset":"galaxy","key":"ev-winter","name":"겨울","start":"2026-12-17","end":"2027-01-07"}]}"#,
-            "키로 일정을 넣거나 고친다. State에 처리 결과 import를 붙인다",
+            "키로 일정을 넣거나 고친다. startTime, endTime, url, video, note, optional, target도 받는다. State에 처리 결과 import를 붙인다",
         ),
         admin(
             "POST",
             "/api/events/templates",
             r#"{"events":[{"preset":"galaxy","key":"ev-winter","name":"겨울","start":"2026-12-17","end":"2027-01-07"}]}"#,
             "같은 본문을 템플릿의 이벤트로 넣거나 고친다. 모든 계정에 알린다. 답은 {created,updated,unchanged,items,skipped}. 이미 끝난 것과 없는 템플릿은 skipped",
+        ),
+        on(
+            "POST",
+            "/api/tasks",
+            r#"{"tasks":[{"preset":"harbor","name":"주간 보스","kind":"Weekly","target":3,"weekday":"Friday","note":"…"}]}"#,
+            "이름으로 숙제를 넣거나 고친다. 새 숙제에는 kind가 필요하고 적지 않은 항목은 그대로 둔다. game(게임 ID)이나 preset과 \
+             optional, time, weekday, day, cutoff, anchor, url, video를 쓸 수 있다. 하나라도 잘못되면 아무것도 넣지 않는다. State에 처리 결과 import를 붙인다",
+        ),
+        admin(
+            "POST",
+            "/api/tasks/templates",
+            r#"{"tasks":[{"preset":"harbor","name":"주간 보스","kind":"Weekly","target":3,"weekday":"Friday","note":"…"}]}"#,
+            "같은 본문을 템플릿의 숙제로 넣거나 고친다. 게임은 preset으로만 정한다. 답은 {created,updated,unchanged,items,skipped}",
         ),
         on("DELETE", "/api/events/ended", "", "끝난 일정을 모두 지운다. ?gameId=…로 한 게임만"),
         // 템플릿에서 내 목록으로

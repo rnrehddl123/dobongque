@@ -1,5 +1,6 @@
 //! 요청 본문의 항목. 모르는 항목과 겹친 항목을 거부하고, 적지 않은 항목은 지금 값을 유지한다.
 
+use crate::home::request_id;
 use homework_core::codes::RedeemCode;
 use homework_core::json::Json;
 use homework_core::ops::{GameOptions, TaskOptions};
@@ -14,6 +15,7 @@ pub const GAME: &[&str] = &[
     "biweeklyAnchor",
     "collapsed",
     "paused",
+    "pausedUntil",
     "muted",
     "presetId",
     "icon",
@@ -25,6 +27,9 @@ pub const TASK: &[&str] = &[
     "target",
     "resetTimeOverride",
     "biweeklyAnchor",
+    "resetWeekday",
+    "resetDay",
+    "cutoffMinutes",
     "startDate",
     "endDate",
     "endTimeOverride",
@@ -38,8 +43,21 @@ pub const TEMPLATE: &[&str] = &["name", "resetTime", "weeklyResetDay", "monthlyR
 pub const NEW_TEMPLATE: &[&str] =
     &["name", "resetTime", "weeklyResetDay", "monthlyResetTime", "biweeklyAnchor", "note", "tasks"];
 /// 템플릿을 조회한 모양 그대로 보낼 수 있게 `isOptional`도 받는다.
-pub const TEMPLATE_TASK: &[&str] =
-    &["name", "kind", "optional", "isOptional", "target", "resetTimeOverride", "biweeklyAnchor"];
+pub const TEMPLATE_TASK: &[&str] = &[
+    "name",
+    "kind",
+    "optional",
+    "isOptional",
+    "target",
+    "resetTimeOverride",
+    "biweeklyAnchor",
+    "resetWeekday",
+    "resetDay",
+    "cutoffMinutes",
+    "sourceUrl",
+    "video",
+    "note",
+];
 /// 템플릿의 이벤트. 언제나 시즌 숙제다. 새로 넣을 때만 `sourceKey`를 받는다.
 pub const TEMPLATE_EVENT: &[&str] = &[
     "name",
@@ -55,7 +73,7 @@ pub const TEMPLATE_EVENT: &[&str] = &[
     "note",
 ];
 
-/// 관리자가 적거나 직접 만든 목록에 있는 리딤코드
+/// 관리자가 적는 리딤코드
 pub const CODE: &[&str] = &["code", "rewards", "expires", "url", "verified"];
 
 type Result<T> = std::result::Result<T, Invalid>;
@@ -133,6 +151,19 @@ impl Fields {
         self.get(key).map_or(fallback, Json::as_i32).map_or_else(|| bad(key), Ok)
     }
 
+    fn nullable_number(&self, key: &str, fallback: Option<i32>) -> Result<Option<i32>> {
+        match self.get(key) {
+            None => Ok(fallback),
+            Some(Json::Null) => Ok(None),
+            Some(_) => self.number(key, None).map(Some),
+        }
+    }
+
+    /// 답을 받지 못하고 다시 보낸 요청을 알아보는 식별자. 적지 않아도 된다.
+    pub fn request_id(&self) -> Result<Option<String>> {
+        self.nullable("requestId", None)?.as_deref().map(request_id).transpose()
+    }
+
     pub fn revision(&self, key: &str) -> Result<Option<i64>> {
         match self.get(key) {
             None => Ok(None),
@@ -190,7 +221,29 @@ impl Fields {
         }
     }
 
-    pub fn game(&self, g: GameOptions) -> Result<GameOptions> {
+    fn weekday(&self, key: &str, fallback: Option<Weekday>) -> Result<Option<Weekday>> {
+        match self.nullable(key, None)? {
+            Some(text) => Weekday::from_name(&text).map_or_else(|| bad(key), |day| Ok(Some(day))),
+            None if self.get(key).is_some() => Ok(None),
+            None => Ok(fallback),
+        }
+    }
+
+    /// 정한 날이 지나 이미 돌아온 게임은 보관 설정을 바꿀 때만 쉬지 않는 것으로 보고 고친다. 이름만 바꿀 때
+    /// 만료된 값을 건드리면 오프라인에서 새로 정한 복귀일과 충돌할 수 있다.
+    pub fn game(&self, mut g: GameOptions, now: DateTime) -> Result<GameOptions> {
+        let touches_pause = self.get("paused").is_some() || self.get("pausedUntil").is_some();
+        if touches_pause && g.paused_until.is_some_and(|until| until.date() <= now) {
+            (g.paused, g.paused_until) = (false, None);
+        }
+        let paused = self.flag("paused", Some(g.paused))?;
+        let until = self.day("pausedUntil", g.paused_until.filter(|_| g.paused))?;
+        // 꺼내라고 적었으면 함께 보낸 날짜는 쓰지 않는다.
+        let is_taken_out = self.get("paused").is_some() && !paused;
+        let paused_until = until.filter(|_| !is_taken_out);
+        if self.get("pausedUntil").is_some() && paused_until.is_some_and(|day| day.date() <= now.date()) {
+            return Err(Invalid("돌아오는 날은 내일 이후로 입력하세요.".into()));
+        }
         Ok(GameOptions {
             name: self.text("name", g.name)?,
             reset_time: self.text("resetTime", g.reset_time)?,
@@ -198,7 +251,8 @@ impl Fields {
             monthly_reset_time: self.nullable("monthlyResetTime", g.monthly_reset_time)?,
             biweekly_anchor: self.day("biweeklyAnchor", g.biweekly_anchor)?,
             collapsed: self.flag("collapsed", Some(g.collapsed))?,
-            paused: self.flag("paused", Some(g.paused))?,
+            paused,
+            paused_until,
             muted: self.flag("muted", Some(g.muted))?,
             preset_id: self.nullable("presetId", g.preset_id)?,
             icon: self.nullable("icon", g.icon)?,
@@ -213,6 +267,9 @@ impl Fields {
             target: self.number("target", Some(t.target))?,
             reset_time_override: self.nullable("resetTimeOverride", t.reset_time_override)?,
             biweekly_anchor: self.day("biweeklyAnchor", t.biweekly_anchor)?,
+            reset_weekday: self.weekday("resetWeekday", t.reset_weekday)?,
+            reset_day: self.nullable_number("resetDay", t.reset_day)?,
+            cutoff_minutes: self.nullable_number("cutoffMinutes", t.cutoff_minutes)?,
             start_date: self.day("startDate", t.start_date)?,
             end_date: self.day("endDate", t.end_date)?,
             end_time_override: self.nullable("endTimeOverride", t.end_time_override)?,

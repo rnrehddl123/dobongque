@@ -22,7 +22,7 @@ pub struct Removed {
 /// 기간이 끝난 시즌 숙제를 모두 뺀다. 게임을 주지 않으면 모든 게임에서 뺀다. 쉬는 게임은 화면에 보이지 않으므로 골랐을 때만 뺀다.
 pub fn take_ended(games: &mut [Game], game_id: Option<&str>, now: DateTime) -> Vec<Removed> {
     let mut removed = Vec::new();
-    for game in games.iter_mut().filter(|g| game_id.map_or(!g.paused, |id| g.id == id)) {
+    for game in games.iter_mut().filter(|g| game_id.map_or(!g.is_paused(now), |id| g.id == id)) {
         let ended: Vec<bool> = game.tasks.iter().map(|t| clock::phase(game, t, now) == SeasonPhase::Ended).collect();
         for (index, (task, ended)) in std::mem::take(&mut game.tasks).into_iter().zip(ended).enumerate() {
             if ended {

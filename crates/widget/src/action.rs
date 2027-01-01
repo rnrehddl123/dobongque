@@ -137,6 +137,10 @@ pub enum FormAction {
     /// 노트에 적은 첫 링크
     OpenNote,
     Weekday(homework_core::Weekday),
+    /// 게임을 쉬게 하거나 꺼낸다. 저장해야 바뀐다.
+    TogglePause,
+    /// 숙제만의 주간 초기화 요일. 없으면 게임 설정을 따른다.
+    TaskWeekday(Option<homework_core::Weekday>),
     /// 게임 아이콘으로 쓸 그림 파일을 고른다.
     PickIcon,
     ClearIcon,
@@ -169,10 +173,19 @@ pub enum Field {
     Target,
     Start,
     End,
+    /// 격주 초기화의 기준일. 게임에도 숙제에도 있다.
     Anchor,
+    /// 월간 숙제를 초기화하는 날짜(1~31)
+    Day,
     Time,
     /// 시즌이 끝나는 시각. 비워 두면 `Time`을 따른다.
     EndTime,
+    /// 입장이 초기화 몇 분 전에 마감되는지
+    Cutoff,
+    /// 게임의 월간 초기화 시각
+    Monthly,
+    /// 쉬는 게임이 저절로 돌아오는 날
+    Return,
     Url,
     Video,
     /// 여러 줄을 적는 칸

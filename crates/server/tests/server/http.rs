@@ -226,13 +226,13 @@ fn 상태의_모양() {
     let game = &state["games"][0];
     assert_eq!(
         keys(game),
-        "biweeklyAnchor codeHelp codes done icon id monthlyResetTime muted name newTasks nextDailyReset paused presetId \
+        "biweeklyAnchor codeHelp codes done icon id monthlyResetTime muted name newTasks nextDailyReset paused pausedUntil presetId \
          resetTime stamina staminaKind tasks total weeklyResetDay"
     );
     assert_eq!(
         keys(&game["tasks"][0]),
-        "active biweeklyAnchor count daysLeft done dueToday endTimeOverride endingSoon endsAt id key kind kindLabel name nextReset note optional \
-         ownReset resetTimeOverride reversed startsAt target url video"
+        "active biweeklyAnchor count cutoffMinutes daysLeft deadline done dueToday endTimeOverride endingSoon endsAt id key kind kindLabel name nextReset note optional \
+         ownReset pastCutoff resetDay resetTimeOverride resetWeekday reversed startsAt target url video"
     );
     let names: Vec<_> = game["tasks"].as_array().unwrap().iter().map(|t| text(&t["name"])).collect();
     assert_eq!(names, ["도전", "산책", "보상", "시즌"], "중요 숙제를 부가 숙제 앞에 넣는다");
@@ -257,7 +257,10 @@ fn 상태의_모양() {
     );
 
     let sync = me.get("/api/sync");
-    assert_eq!(keys(&sync), "endTimes games icons notes pauses periods revision serverId templates videos");
+    assert_eq!(
+        keys(&sync),
+        "cutoffs endTimes games icons noteFlags notes pauseUntil pauses periods resetDays revision serverId templates videos"
+    );
     assert!(!sync.to_string().contains("reminderMinutes") && !sync.to_string().contains("topmost"));
     assert_eq!(me.get("/api/presets").as_array().unwrap().len(), preset_count());
 
@@ -477,7 +480,7 @@ fn 지운_숙제를_되살린다() {
     assert_eq!(names(&restore(&ended)), names(&state));
 
     let mut wrong = ended["removed"][0].clone();
-    wrong["gameId"] = "none".into();
+    (wrong["gameId"], wrong["task"]["id"]) = ("none".into(), "other".into());
     for body in
         [json!({}), json!({ "removed": null }), json!({ "removed": [], "more": 1 }), json!({ "removed": [wrong] })]
     {
@@ -495,7 +498,10 @@ fn 잘못된_본문을_거부한다() {
     assert_eq!(me.with("Content-Type", "text/plain").raw("POST", "/api/games", "{\"name\":\"a\"}").status, 415);
     assert_eq!(me.raw("POST", "/api/games", "").status, 415);
     me.with("Content-Type", "application/json; charset=utf-8").ok("POST", "/api/games", json!({ "name": "a" }));
-    let huge = "x".repeat(4 * 1024 * 1024 + 1);
+    let huge = "x".repeat(16 * 1024 * 1024 + 1);
+    assert_eq!(me.raw("POST", "/api/games", &huge[..4 * 1024 * 1024 + 1]).status, 413);
+    // 숙제 전체를 여러 벌 보내는 동기화만 더 크게 받는다.
+    assert_eq!(me.raw("POST", "/api/sync", &huge[..4 * 1024 * 1024 + 1]).status, 400);
     assert_eq!(me.raw("POST", "/api/sync", &huge).status, 413);
     // 로그인하기 전에는 훨씬 적게 받는다.
     assert_eq!(server.client().raw("POST", "/api/login", &huge[..16 * 1024 + 1]).status, 413);

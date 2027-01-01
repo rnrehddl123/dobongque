@@ -209,9 +209,11 @@ fn execute(
             (text(Put { created: put.created, changed: put.changed, task }), put.changed)
         }
         "events-import" => {
-            let bytes = std::fs::read(a.require("--file")?).map_err(StoreError::Io)?;
-            let list = Json::parse(&decode(&bytes)?).map_err(|_| "가져올 파일의 JSON 형식을 확인하세요.")?;
-            let result = import::apply(ops, &list, now)?;
+            let result = import::apply(ops, &read_list(a)?, now)?;
+            (text(&result), result.created + result.updated > 0)
+        }
+        "tasks-import" => {
+            let result = import::apply_tasks(ops, &read_list(a)?, now)?;
             (text(&result), result.created + result.updated > 0)
         }
         "preset-add" => (text(ops.add_preset(&a.require("--preset")?)?), true),
@@ -221,13 +223,13 @@ fn execute(
         }
         "game-add" => {
             let options = GameOptions::new(a.require("--name")?);
-            let id = ops.add_game(read_game(a, options)?)?.id.clone();
+            let id = ops.add_game(read_game(a, options, now)?)?.id.clone();
             (text(show_game(ops, ops.game(&id)?)), true)
         }
         "game-edit" => {
             let id = a.require("--game")?;
             a.require_changes()?;
-            let options = read_game(a, ops.game(&id)?.into())?;
+            let options = read_game(a, ops.game(&id)?.into(), now)?;
             ops.update_game(&id, options)?;
             if let Some(path) = a.take("--launch") {
                 ops.set_launch_path(&id, (path != "none").then_some(&path))?;
@@ -327,6 +329,12 @@ fn execute(
     })
 }
 
+/// 한꺼번에 넣을 일정이나 숙제의 파일
+fn read_list(a: &mut Arguments) -> Result<Json, Box<dyn Error>> {
+    let bytes = std::fs::read(a.require("--file")?).map_err(StoreError::Io)?;
+    Json::parse(&decode(&bytes)?).map_err(|_| "가져올 파일의 JSON 형식을 확인하세요.".into())
+}
+
 /// 아이콘은 길기만 하므로 그림 대신 버전을 보인다.
 fn show_game(ops: &Homework, game: &Game) -> ShowGame {
     let launch = ops.launch_path(&game.id).map(Into::into);
@@ -343,7 +351,33 @@ fn read_icon(a: &mut Arguments, now: Option<String>) -> Result<Option<String>, I
     icon::write(bytes).map(Some)
 }
 
-fn read_game(a: &mut Arguments, g: GameOptions) -> Result<GameOptions, Invalid> {
+/// 쉬는지와 꺼낼 날. 날을 정하면 쉬게 하고, 꺼내면 날도 지운다.
+fn read_pause(a: &mut Arguments, g: &GameOptions, now: DateTime) -> Result<(bool, Option<DateTime>), Invalid> {
+    if !a.has("--paused") && !a.has("--paused-until") {
+        return Ok((g.paused, g.paused_until));
+    }
+    let is_over = |day: DateTime| day.date() <= now.date();
+    // 꺼낼 날이 지난 게임은 보관 설정을 바꿀 때 쉬지 않는 것으로 보고 고친다 (서버의 `Fields::game`과 같다). 지난 날짜가 남으면
+    // 다시 쉬게 해도 바로 깨어나고, 날짜만 지우면 거꾸로 다시 쉬게 된다.
+    let was = if g.paused_until.is_some_and(is_over) { (false, None) } else { (g.paused, g.paused_until) };
+    let paused = a.has("--paused").then(|| a.bool("--paused", None)).transpose()?;
+    if !a.has("--paused-until") {
+        return Ok(match paused {
+            None => was,
+            Some(paused) => (paused, was.1.filter(|_| paused)),
+        });
+    }
+    let until = a.date("--paused-until", None, "'--paused-until' 값")?;
+    match (until, paused) {
+        (Some(_), Some(false)) => Err(Invalid("'--paused false'와 꺼낼 날을 함께 지정할 수 없습니다.".into())),
+        (Some(day), _) if is_over(day) => Err(Invalid("'--paused-until'에는 오늘보다 뒤의 날짜를 입력하세요.".into())),
+        (Some(_), _) => Ok((true, until)),
+        (None, _) => Ok((paused.unwrap_or(was.0), None)),
+    }
+}
+
+fn read_game(a: &mut Arguments, g: GameOptions, now: DateTime) -> Result<GameOptions, Invalid> {
+    let (paused, paused_until) = read_pause(a, &g, now)?;
     Ok(GameOptions {
         name: a.take("--name").unwrap_or(g.name),
         reset_time: a.take("--reset").unwrap_or(g.reset_time),
@@ -351,7 +385,8 @@ fn read_game(a: &mut Arguments, g: GameOptions) -> Result<GameOptions, Invalid> 
         monthly_reset_time: a.nullable("--monthly", g.monthly_reset_time),
         biweekly_anchor: a.anchor(g.biweekly_anchor)?,
         collapsed: a.bool("--collapsed", Some(g.collapsed))?,
-        paused: a.bool("--paused", Some(g.paused))?,
+        paused,
+        paused_until,
         muted: a.bool("--muted", Some(g.muted))?,
         preset_id: a.nullable("--preset", g.preset_id),
         icon: read_icon(a, g.icon)?,
@@ -362,7 +397,11 @@ fn read_task(a: &mut Arguments, t: TaskOptions) -> Result<TaskOptions, Invalid> 
     let kind = a.choice("--kind", t.kind, TaskKind::ALL, TaskKind::name)?;
     let biweekly_anchor = a.anchor(t.biweekly_anchor)?;
     let source_key = a.nullable("--key", t.source_key.clone());
-    Ok(TaskOptions { kind, biweekly_anchor, source_key, ..read_event(a, t)? })
+    let days: Vec<_> = std::iter::once(None).chain(Weekday::ALL.iter().copied().map(Some)).collect();
+    let reset_weekday = a.choice("--weekday", t.reset_weekday, &days, |day| day.map_or("none", Weekday::name))?;
+    let reset_day = a.nullable_int("--day", t.reset_day)?;
+    let cutoff_minutes = a.nullable_int("--cutoff", t.cutoff_minutes)?;
+    Ok(TaskOptions { kind, biweekly_anchor, reset_weekday, reset_day, cutoff_minutes, source_key, ..read_event(a, t)? })
 }
 
 /// 키로 넣는 일정은 주기와 키를 따로 받지 않는다. 새로 만들 때는 시즌 숙제가 된다.

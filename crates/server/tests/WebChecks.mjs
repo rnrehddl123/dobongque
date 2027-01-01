@@ -573,16 +573,44 @@ try {
   const summary = await run('overall().total');
   await click('#menuButton');
   await press('잠시 쉬기 (보관)');
+  assert(await run('document.querySelector("dialog .preview, dialog .weeks + .hint").textContent.includes("직접 꺼낼 때까지")'));
+  await press('쉬기');
   await wait('!document.querySelector(' + JSON.stringify(tab(main.id)) + ')');
-  assert(await run('overall().total') < summary && (await current()).paused);
+  assert(await run('overall().total') < summary && (await current()).paused && (await current()).pausedUntil === null);
   await click('#menuButton');
   await fits();
   await shot('paused-menu');
   await press('보관한 게임 1개');
   await shot('paused');
+  const shortDate = offset => date(offset).slice(5).split('-').map(Number).join('/');
+  const pausedDetail = () => run('document.querySelector("dialog .paused-line .detail")?.textContent ?? ""');
+  await click('dialog .paused-line .link');
+  await type('dialog input[type=date]', date(0));
+  await press('저장');
+  await wait('document.querySelector("dialog .error").textContent.includes("내일이나 그 뒤")');
+  await press('+2주');
+  assert.equal(await run('document.querySelector("dialog input[type=date]").value + document.querySelector("dialog .error").textContent'), date(14));
+  await fits();
+  await press('저장');
+  await wait('document.querySelector("#sheetTitle").textContent === "보관한 게임"');
+  assert((await pausedDetail()).endsWith(' · ' + shortDate(14) + ' 복귀'), await pausedDetail());
+  assert.equal((await current()).pausedUntil.slice(0, 10), date(14));
+  await click('dialog .paused-line .link');
+  await press('기한 없이');
+  await press('저장');
+  await wait('document.querySelector("#sheetTitle").textContent === "보관한 게임"');
+  assert(!(await pausedDetail()).includes('복귀') && (await current()).pausedUntil === null);
   await click('dialog .item.template');
   await wait('document.querySelector(".card-head .name")?.textContent === "은하 탐험대"');
   assert(!(await current()).paused && await run('overall().total') === summary);
+  await click('#menuButton');
+  await press('잠시 쉬기 (보관)');
+  await press('+1주');
+  await press('쉬기');
+  await wait('document.querySelector("#toast").textContent.includes(' + JSON.stringify(shortDate(7) + ' 복귀') + ')');
+  await click('#toast .undo');
+  await wait('document.querySelector(".card-head .name")?.textContent === "은하 탐험대"');
+  assert(!(await current()).paused && (await current()).pausedUntil === null);
   const everyGame = (await api('/state')).games.map(g => g.id);
   for (const id of everyGame) await api('/games/' + id, 'PATCH', { paused: true });
   await wait('!!document.querySelector("[data-key=paused]")');
@@ -909,7 +937,7 @@ try {
     await run('closeSheet()');
     // 한 일을 알리는 말과 되돌리기
     for (const [name, act] of [['complete', 'changeGame(state.games[0], "complete", count => tr("", "Completed important tasks: " + count))'],
-      ['mute', 'toggleMute(state.games[1])'], ['ended', 'removeEnded(state.games[0])'], ['pause', 'pauseGame(state.games[1])']]) {
+      ['mute', 'toggleMute(state.games[1])'], ['ended', 'removeEnded(state.games[0])'], ['pause', '(openPause(state.games[1]), document.querySelector("dialog .weeks .chip").click(), document.querySelector("dialog form").requestSubmit())']]) {
       await run('hideToast(); Promise.resolve(' + act + ').then(() => true)');
       await wait('!document.querySelector("#toast").hidden');
       await clean('toast-' + name);

@@ -68,7 +68,7 @@ impl Address {
     }
 }
 
-/// 같은 PC, 공유기 안, VPN(100.64.0.0/10을 쓰는 것도 있다)의 주소인지.
+/// 같은 PC, 공유기 안, VPN(100.64.0.0/10은 Tailscale 등이 쓴다)의 주소인지.
 pub fn is_private(address: IpAddr) -> bool {
     match address.to_canonical() {
         IpAddr::V4(ip) => {

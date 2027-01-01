@@ -70,7 +70,7 @@ pub fn outgoing(limit: Duration) -> ConfigBuilder<AgentScope> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     ureq::Agent::config_builder()
         .timeout_global(Some(limit))
-        .user_agent("Mozilla/5.0 (compatible; homework-server)")
+        .user_agent("Mozilla/5.0 (compatible; code-reader)")
         .https_only(true)
         .max_redirects(0)
 }

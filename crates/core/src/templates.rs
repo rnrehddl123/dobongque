@@ -2,7 +2,8 @@
 //!
 //! 위젯은 서버에서 받은 것을 숙제 파일 옆에 두어 연결이 끊겨도 쓰고, 명령줄 도구도 그 파일을 읽는다.
 //! 템플릿을 고쳐도 이미 가져간 게임은 바뀌지 않는다. 새로 더한 숙제와 이벤트만 `GamePreset::fresh`로 알린다.
-//! 이벤트의 이름과 기간처럼 공지를 따라가는 것은 예외로, 고치면 `Templates::follow`가 가져간 숙제에도 옮긴다.
+//! 이벤트의 이름과 기간처럼 공지를 따라가는 것과 숙제의 노트, 영상은 예외로, 고치면 `Templates::follow`가
+//! 가져간 숙제에도 옮긴다.
 
 use crate::clock;
 use crate::codes::{self, RedeemCode};
@@ -182,10 +183,12 @@ impl Templates {
     }
 
     /// 게임에서 템플릿으로 올릴 숙제. 기간이 있는 일정은 `put_event`로 따로 올리므로 뺀다. 이름이 같으면 앞의 것만 쓴다.
+    /// 노트와 링크는 혼자 보려고 적은 것이므로 모두가 보는 템플릿에 싣지 않는다.
     pub fn tasks_of(game: &Game) -> Vec<TaskOptions> {
         let mut names = HashSet::new();
         let lasting = |t: &&Task| t.start_date.is_none() && t.end_date.is_none() && t.source_key.is_none();
-        game.tasks.iter().filter(lasting).filter(|t| names.insert(t.name.trim())).map(TaskOptions::from).collect()
+        let shared = |t: &Task| TaskOptions { source_url: None, video: None, note: None, ..t.into() };
+        game.tasks.iter().filter(lasting).filter(|t| names.insert(t.name.trim())).map(shared).collect()
     }
 
     pub fn update(&mut self, id: &str, options: GameOptions, note: Option<String>) -> Result<&GamePreset> {
@@ -243,6 +246,31 @@ impl Templates {
         Ok(&self.games[index])
     }
 
+    /// 이름이 같은 숙제가 있으면 고치고 없으면 더한다. `edit`는 `Homework::put_task`와 같다.
+    pub fn put_task(
+        &mut self,
+        id: &str,
+        name: &str,
+        edit: impl FnOnce(Option<TaskOptions>) -> Result<TaskOptions>,
+        now: DateTime,
+    ) -> Result<EventPut> {
+        let name = name.trim();
+        let find = |preset: &GamePreset| preset.tasks.iter().find(|t| t.name == name).cloned();
+        let existing = find(self.find(id)?);
+        let before = existing.as_ref().map(|t| TaskOptions::from(&t.create_task()));
+        let options = edit(before.clone())?;
+        options.validate()?;
+        let options = TaskOptions { name: name.into(), ..options }.normalize();
+        let changed = before.as_ref() != Some(&options);
+        let preset = match &existing {
+            Some(_) if !changed => self.find(id)?,
+            Some(old) => self.update_task(id, &old.id, options)?,
+            None => self.add_task(id, options, now)?,
+        };
+        let task_id = find(preset).expect("방금 넣었다").id;
+        Ok(EventPut { task_id, created: existing.is_none(), changed })
+    }
+
     pub fn remove_task(&mut self, id: &str, task_id: &str) -> Result<&GamePreset> {
         let (index, at) = self.task_index(id, task_id)?;
         if self.games[index].tasks.len() == 1 {
@@ -273,8 +301,14 @@ impl Templates {
         let before = at.map(|at| preset.events[at].clone());
         let blank = || TaskOptions::new("", TaskKind::Season);
         let options = edit(before.as_ref().map_or_else(blank, |event| (&event.create_task()).into()))?;
-        let options =
-            TaskOptions { source_key: Some(key.into()), kind: TaskKind::Season, biweekly_anchor: None, ..options };
+        let options = TaskOptions {
+            source_key: Some(key.into()),
+            kind: TaskKind::Season,
+            biweekly_anchor: None,
+            reset_weekday: None,
+            reset_day: None,
+            ..options
+        };
         let latest = preset.latest().map_or(now, |latest| now.max(latest.plus(1)));
         let mut event = new_event(options, Some(latest))?;
         let put = |changed| EventPut { task_id: key.into(), created: before.is_none(), changed };
@@ -309,15 +343,27 @@ impl Templates {
         Ok(&self.games[index])
     }
 
-    /// `old`에서 고친 이벤트를 이미 가져간 숙제에 옮긴다. 사용자가 직접 바꾼 값은 그대로 둔다.
+    /// `old`에서 고친 이벤트와, 숙제의 노트와 영상을 이미 가져간 숙제에 옮긴다. 사용자가 직접 바꾼 값은 그대로 둔다.
+    /// 숙제의 이름, 주기, 횟수는 저마다 정하는 것이라 옮기지 않는다.
     pub fn follow(&self, old: &Self, games: &mut [Game]) {
         for game in games {
             let Some((before, after)) = old.of(game).zip(self.of(game)) else { continue };
+            for new in &after.tasks {
+                let Some(old) = before.tasks.iter().find(|old| old.id == new.id) else { continue };
+                if (&old.video, &old.note) == (&new.video, &new.note) {
+                    continue;
+                }
+                for task in game.tasks.iter_mut().filter(|t| t.source_key.is_none() && new.is_called(&t.name)) {
+                    keep_up_links(task, old, new);
+                }
+            }
             let mine = Game { reset_time: game.reset_time.clone(), ..Game::default() };
             for new in &after.events {
                 let same = |event: &&TaskPreset| event.source_key == new.source_key;
                 let Some(old) = before.events.iter().find(same).filter(|old| *old != new) else { continue };
-                for task in game.tasks.iter_mut().filter(|task| task.source_key == new.source_key) {
+                // 다른 주기로 바꾼 숙제에 남은 키는 이제 이 이벤트의 것이 아니다.
+                let taken = |task: &&mut Task| task.kind == TaskKind::Season && task.source_key == new.source_key;
+                for task in game.tasks.iter_mut().filter(taken) {
                     let times = (&task.reset_time_override, &task.end_time_override);
                     if (task.start_date, task.end_date) == (old.start_date, old.end_date)
                         && times == (&old.reset_time_override, &old.end_time_override)
@@ -337,19 +383,9 @@ impl Templates {
                             *task = moved;
                         }
                     }
-                    if task.name == old.name {
-                        task.name.clone_from(&new.name);
-                    }
-                    let texts = [
-                        (&mut task.source_url, &old.source_url, &new.source_url),
-                        (&mut task.video, &old.video, &new.video),
-                        (&mut task.note, &old.note, &new.note),
-                    ];
-                    for (mine, old, new) in texts {
-                        if mine == old {
-                            mine.clone_from(new);
-                        }
-                    }
+                    keep_up(&mut task.name, &old.name, &new.name);
+                    keep_up(&mut task.source_url, &old.source_url, &new.source_url);
+                    keep_up_links(task, old, new);
                 }
             }
         }
@@ -365,6 +401,23 @@ impl Templates {
         let task = tasks.remove(at);
         tasks.insert(to, task);
         Ok(&self.games[game])
+    }
+}
+
+/// 가져간 그대로인 값만 새 값으로 바꾼다.
+fn keep_up<T: Clone + PartialEq>(mine: &mut T, old: &T, new: &T) {
+    if mine == old {
+        mine.clone_from(new);
+    }
+}
+
+/// 직접 고치거나 지운 노트와 영상은 우연히 템플릿의 것과 같아도 바꾸지 않는다.
+fn keep_up_links(task: &mut Task, old: &TaskPreset, new: &TaskPreset) {
+    if !task.video_edited {
+        keep_up(&mut task.video, &old.video, &new.video);
+    }
+    if !task.note_edited {
+        keep_up(&mut task.note, &old.note, &new.note);
     }
 }
 
@@ -410,6 +463,9 @@ fn new_task(options: TaskOptions, added_at: Option<DateTime>) -> Result<TaskPres
         is_optional: task.is_optional,
         reset_time_override: task.reset_time_override,
         biweekly_anchor: task.biweekly_anchor,
+        reset_weekday: task.reset_weekday,
+        reset_day: task.reset_day,
+        cutoff_minutes: task.cutoff_minutes,
         target: task.target,
         former_names: vec![],
         added_at,
@@ -417,9 +473,9 @@ fn new_task(options: TaskOptions, added_at: Option<DateTime>) -> Result<TaskPres
         start_date: None,
         end_date: None,
         end_time_override: None,
-        source_url: None,
-        video: None,
-        note: None,
+        source_url: task.source_url,
+        video: task.video,
+        note: task.note,
     })
 }
 
@@ -427,11 +483,9 @@ fn new_event(options: TaskOptions, added_at: Option<DateTime>) -> Result<TaskPre
     options.validate()?;
     let options = options.normalize();
     let (start_date, end_date) = (options.start_date, options.end_date);
-    let (source_key, source_url) = (options.source_key.clone(), options.source_url.clone());
-    let (video, note, end_time_override) =
-        (options.video.clone(), options.note.clone(), options.end_time_override.clone());
+    let (source_key, end_time_override) = (options.source_key.clone(), options.end_time_override.clone());
     let task = new_task(options, added_at)?;
-    Ok(TaskPreset { start_date, end_date, end_time_override, source_key, source_url, video, note, ..task })
+    Ok(TaskPreset { start_date, end_date, end_time_override, source_key, ..task })
 }
 
 /// `game`은 그 템플릿의 초기화 시각을 가진 빈 게임이다.

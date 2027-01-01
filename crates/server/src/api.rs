@@ -36,6 +36,7 @@ use hyper::header::{
 };
 use hyper::http::request::Parts;
 use hyper::{Method, Request, Response, StatusCode, Uri};
+use serde::Serialize;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Write;
@@ -46,8 +47,12 @@ use std::time::Duration;
 use tokio::sync::{Semaphore, watch};
 
 const MAX_BODY: usize = 4 * 1024 * 1024;
+/// 위젯은 숙제 전체를 세 벌까지 보낸다: 기준점, 지금 것, 답을 받지 못한 직전 것.
+const MAX_SYNC_BODY: usize = 16 * 1024 * 1024;
 /// 아직 누구인지 모르는 요청의 본문
 const MAX_LOGIN_BODY: usize = 16 * 1024;
+/// 템플릿은 고쳤지만 숙제에 옮기지 못한 계정의 수. 모두 옮겼으면 붙이지 않는다.
+const FAILED_ACCOUNTS: &str = "x-homework-failed-accounts";
 const NO_ICON: &str = "아이콘을 올린 게임이 아닙니다.";
 const BODY_TIME: Duration = Duration::from_secs(30);
 /// 화면은 이 서버의 파일과 API만 쓴다. 다른 스크립트가 끼어들어도 돌거나 밖으로 보내지 못한다.
@@ -204,7 +209,8 @@ pub async fn handle(app: &Arc<App>, peer: IpAddr, request: Request<Incoming>) ->
 
 impl App {
     pub fn new(vault: Arc<Vault>, accounts: Arc<Accounts>, options: Options) -> Result<Self, Broken> {
-        let (shelf, homes) = (Arc::new(Shelf::open(vault.clone())?), Arc::new(Homes::new(vault.clone())));
+        let shelf = Arc::new(Shelf::open(vault.clone())?);
+        let homes = Arc::new(Homes::new(vault.clone(), shelf.clone()));
         let notifier = Notifier::new(vault.clone(), accounts.clone(), homes.clone(), shelf.clone(), options.notify);
         Ok(Self {
             sessions: Arc::new(Sessions::open(vault.clone(), accounts.clone())?),
@@ -322,7 +328,7 @@ impl App {
             (&Method::GET, ["state"]) => self.read(client, &head, visitor, false, gzip).await,
             (&Method::GET, ["sync"]) => self.read(client, &head, visitor, true, gzip).await,
             (&Method::POST, ["sync"]) => {
-                let body = read_body(&head, body).await?;
+                let body = read_up_to(MAX_SYNC_BODY, &head, body).await?;
                 let (home, shelf) = (self.home(&visitor).await?, self.shelf.clone());
                 blocking(move || {
                     let input: SyncRequest = serde_json::from_slice(&body).map_err(|_| bad_json())?;
@@ -409,11 +415,22 @@ impl App {
             }
 
             (&Method::POST, ["tasks", id, "count"]) => {
-                let (id, count) = (id.to_string(), read_fields(&head, body, &["count"]).await?.number("count", None)?);
-                edit.run(move |ops, now| {
-                    let target = ops.task(&id)?.target;
-                    ops.set_count(&id, count.clamp(0, target), now).map(drop)
-                })
+                let body = read_fields(&head, body, &["count", "requestId"]).await?;
+                let (id, count, request) = (id.to_string(), body.number("count", None)?, body.request_id()?);
+                let again = request.clone();
+                edit.once(
+                    move |db| again.is_some_and(|again| db.has_counted(&again)),
+                    move |db, templates, now| {
+                        edit_games(db, templates, |ops| {
+                            let target = ops.task(&id)?.target;
+                            ops.set_count(&id, count.clamp(0, target), now).map(drop)
+                        })?;
+                        if let Some(request) = request {
+                            db.note_count(id, request);
+                        }
+                        Ok(())
+                    },
+                )
                 .await
             }
             (&Method::POST, ["games", id, "complete"]) => {
@@ -436,7 +453,8 @@ impl App {
                 let body = parse(&read_body(&head, body).await?)?;
                 if !matches!(&body, Json::Object(fields) if fields.iter().any(|(name, _)| name == "gameId")) {
                     let body = Fields::new(body, fields::NEW_TEMPLATE)?;
-                    let (options, note) = (body.game(GameOptions::new(""))?, body.nullable("note", None)?);
+                    let (options, note) =
+                        (body.game(GameOptions::new(""), DateTime::now_in_korea())?, body.nullable("note", None)?);
                     let tasks = body.new_tasks()?;
                     return edit.template(move |all, _| all.add(options, note, tasks).cloned()).await;
                 }
@@ -446,10 +464,10 @@ impl App {
             (&Method::PATCH, ["presets", id]) => {
                 edit.admin()?;
                 let (id, body) = (id.to_string(), read_fields(&head, body, fields::TEMPLATE).await?);
-                edit.template(move |all, _| {
-                    let now = all.find(&id)?;
+                edit.template(move |all, now| {
+                    let old = all.find(&id)?;
                     let (options, note) =
-                        (body.game((&now.create_game()).into())?, body.nullable("note", now.note.clone())?);
+                        (body.game((&old.create_game()).into(), now)?, body.nullable("note", old.note.clone())?);
                     all.update(&id, options, note).cloned()
                 })
                 .await
@@ -478,7 +496,7 @@ impl App {
                 edit.admin()?;
                 let (id, task) = (id.to_string(), task.to_string());
                 let body = read_fields(&head, body, fields::TEMPLATE_TASK).await?;
-                edit.template(move |all, _| {
+                edit.followed(move |all, _| {
                     let options = body.task((&all.task(&id, &task)?.create_task()).into())?;
                     all.update_task(&id, &task, options).cloned()
                 })
@@ -518,7 +536,7 @@ impl App {
                 let answer = serde_json::json!({ "sources": self.collector.status() });
                 Ok(json(StatusCode::OK, to_wire(&answer), gzip))
             }
-            // 리딤코드를 적는다. 모든 계정에 알린다.
+            // 공개 목록에 없는 리딤코드를 적는다. 모든 계정에 알린다.
             (&Method::POST, ["presets", id, "codes"]) => {
                 edit.admin()?;
                 let code = read_fields(&head, body, fields::CODE).await?.code()?;
@@ -568,8 +586,17 @@ impl App {
             (&Method::POST, ["events", "templates"]) => {
                 edit.admin()?;
                 let body = parse(&read_body(&head, body).await?)?;
-                let result = edit.events(move |all, now| import::apply_to_templates(all, &body, now)).await?;
-                Ok(json(StatusCode::OK, to_wire(&result), gzip))
+                edit.followed(move |all, now| import::apply_to_templates(all, &body, now)).await
+            }
+            // 기간이 없는 숙제는 이름 기준으로 반영한다.
+            (&Method::POST, ["tasks"]) => {
+                let body = parse(&read_body(&head, body).await?)?;
+                edit.report(move |ops, now| import::apply_tasks(ops, &body, now).map(Outcome::Import)).await
+            }
+            (&Method::POST, ["tasks", "templates"]) => {
+                edit.admin()?;
+                let body = parse(&read_body(&head, body).await?)?;
+                edit.followed(move |all, now| import::apply_tasks_to_templates(all, &body, now)).await
             }
             (&Method::DELETE, ["events", "ended"]) => {
                 let id = query(&head.uri, "gameId");
@@ -578,12 +605,12 @@ impl App {
 
             (&Method::POST, ["games"]) => {
                 let body = read_fields(&head, body, fields::GAME).await?;
-                edit.run(move |ops, _| ops.add_game(body.game(GameOptions::new(""))?).map(drop)).await
+                edit.run(move |ops, now| ops.add_game(body.game(GameOptions::new(""), now)?).map(drop)).await
             }
             (&Method::PATCH, ["games", id]) => {
                 let (id, body) = (id.to_string(), read_fields(&head, body, fields::GAME).await?);
-                edit.run(move |ops, _| {
-                    let options = body.game(ops.game(&id)?.into())?;
+                edit.run(move |ops, now| {
+                    let options = body.game(ops.game(&id)?.into(), now)?;
                     ops.update_game(&id, options).map(drop)
                 })
                 .await
@@ -653,7 +680,18 @@ impl App {
             }
             (&Method::POST, ["tasks", "restore"]) => {
                 let body: Restore = serde_json::from_slice(&read_body(&head, body).await?).map_err(|_| bad_json())?;
-                edit.run(move |ops, _| ops.restore(body.removed)).await
+                let again: Vec<Removed> = body.removed.clone();
+                edit.once(
+                    move |db| !again.is_empty() && again.iter().all(|one| db.has_restored(one)),
+                    move |db, templates, _| {
+                        let left: Vec<_> = body.removed.into_iter().filter(|one| !db.has_restored(one)).collect();
+                        let ids: Vec<_> = left.iter().map(|one| one.task.id.clone()).collect();
+                        edit_games(db, templates, |ops| ops.restore(left))?;
+                        db.note_restored(ids.into_iter());
+                        Ok(())
+                    },
+                )
+                .await
             }
             (&Method::POST, ["tasks", id, "move"]) => {
                 let (id, index) = (id.to_string(), read_fields(&head, body, &["index"]).await?.number("index", None)?);
@@ -768,6 +806,18 @@ async fn in_turn<T: Send + 'static>(
     .await
 }
 
+/// 한 계정의 숙제에 명령을 적용한다.
+fn edit_games<T>(
+    db: &mut Database,
+    templates: &Templates,
+    operation: impl FnOnce(&mut Homework) -> Result<T, Invalid>,
+) -> Result<T, Invalid> {
+    let mut data = AppData { games: std::mem::take(&mut db.games), ..AppData::default() };
+    let result = operation(&mut Homework::open_with(&mut data, templates)?)?;
+    db.games = data.games;
+    Ok(result)
+}
+
 /// 숙제를 고치는 요청 하나.
 struct Edit<'a> {
     app: &'a App,
@@ -781,15 +831,30 @@ impl Edit<'_> {
         &self,
         operation: impl FnOnce(&mut Homework, DateTime) -> Result<T, Invalid> + Send + 'static,
     ) -> Result<(Arc<Database>, T)> {
+        self.apply_at(self.revision()?, operation).await
+    }
+
+    /// 숙제의 버전으로 적은 If-Match.
+    fn revision(&self) -> Result<Option<i64>> {
         let revision = |value: &HeaderValue| {
             value.to_str().ok()?.trim_matches('"').parse::<i64>().ok().filter(|revision| *revision >= 0)
         };
-        let expected = self
-            .head
-            .headers
-            .get(IF_MATCH)
-            .map(|value| revision(value).ok_or_else(|| ApiError::bad("If-Match 버전을 확인하세요.")));
-        self.apply_at(expected.transpose()?, operation).await
+        let given = self.head.headers.get(IF_MATCH);
+        given.map(|value| revision(value).ok_or_else(|| ApiError::bad("If-Match 버전을 확인하세요."))).transpose()
+    }
+
+    /// 답을 받지 못해 다시 보낸 것이면(`is_done`) 다시 고치지 않고 지금 상태를 돌려준다. 첫 요청이 버전을 올렸으므로
+    /// 그때는 If-Match를 따지지 않는다.
+    async fn once(
+        &self,
+        is_done: impl FnOnce(&Database) -> bool + Send + 'static,
+        operation: impl FnOnce(&mut Database, &Templates, DateTime) -> Result<(), Invalid> + Send + 'static,
+    ) -> Result<Reply> {
+        let expected = self.revision()?;
+        let (home, shelf) = (self.app.home(self.visitor).await?, self.app.shelf.clone());
+        let change = move || home.write_once(expected, is_done, |db, now| operation(db, &shelf.current(), now));
+        let (db, _) = blocking(change).await?;
+        self.reply(db, None).await
     }
 
     async fn apply_at<T: Send + 'static>(
@@ -798,15 +863,8 @@ impl Edit<'_> {
         operation: impl FnOnce(&mut Homework, DateTime) -> Result<T, Invalid> + Send + 'static,
     ) -> Result<(Arc<Database>, T)> {
         let (home, shelf) = (self.app.home(self.visitor).await?, self.app.shelf.clone());
-        blocking(move || {
-            home.write(expected, |db, now| {
-                let mut data = AppData { games: db.games.clone(), ..AppData::default() };
-                let templates = shelf.current();
-                let result = operation(&mut Homework::open_with(&mut data, &templates)?, now)?;
-                Ok((data.games, result))
-            })
-        })
-        .await
+        blocking(move || home.write(expected, |db, now| edit_games(db, &shelf.current(), |ops| operation(ops, now))))
+            .await
     }
 
     async fn reply(&self, db: Arc<Database>, outcome: Option<Outcome>) -> Result<Reply> {
@@ -853,26 +911,29 @@ impl Edit<'_> {
         Ok(json(StatusCode::OK, to_wire(&self.templates(operation).await?), self.gzip))
     }
 
-    /// 템플릿의 이벤트를 고치고, 이미 가져간 계정의 숙제에도 바뀐 이름과 기간을 옮긴다.
-    async fn events<T: Send + 'static>(
+    /// 템플릿을 고치고, 이미 가져간 계정의 숙제에도 바뀐 기간과 노트 등을 옮긴다 (`Templates::follow`).
+    /// 옮기지 못한 계정이 있으면 그 수를 머리글로 알린다.
+    async fn followed<T: Serialize + Send + 'static>(
         &self,
         operation: impl FnOnce(&mut Templates, DateTime) -> Result<T, Invalid> + Send + 'static,
-    ) -> Result<T> {
-        let change = self.templates(move |all, now| {
-            let old = all.clone();
-            let result = operation(all, now)?;
-            Ok((result, old, all.clone()))
-        });
-        let (result, old, new) = change.await?;
+    ) -> Result<Reply> {
+        self.admin()?;
+        let (expected, shelf) = (self.expected(), self.app.shelf.clone());
         let (accounts, homes) = (self.app.accounts.clone(), self.app.homes.clone());
-        blocking(move || {
-            homes.edit_all(accounts.all()?.iter().map(Account::data_file), |games| new.follow(&old, games));
-            Ok(())
-        })
-        .await?;
-        Ok(result)
+        let change = move || {
+            // 고치기 전에 읽는다. 그 뒤에 만든 계정은 숙제를 처음 열 때 지금 템플릿에서 시작한다.
+            let accounts = accounts.all()?;
+            let spread = || homes.follow_all(accounts.iter().map(Account::data_file));
+            shelf.edit_followed(expected.as_deref(), operation, spread)
+        };
+        let (result, failed) = blocking(change).await?;
+        let mut response = json(StatusCode::OK, to_wire(&result), self.gzip);
+        if failed > 0 {
+            eprintln!("템플릿은 고쳤지만 계정 {failed}개에 옮기지 못했습니다.");
+            response.headers_mut().insert(FAILED_ACCOUNTS, failed.into());
+        }
+        Ok(response)
     }
-
     /// 이벤트 하나를 넣거나 고치고 그 템플릿을 돌려준다.
     async fn event(&self, id: String, key: String, body: Fields, existing: bool) -> Result<Reply> {
         let edit = move |all: &mut Templates, now| {
@@ -884,7 +945,7 @@ impl Edit<'_> {
                 None => Err(Invalid("이미 끝난 이벤트입니다. 기간을 확인하세요.".into())),
             }
         };
-        Ok(json(StatusCode::OK, to_wire(&self.events(edit).await?), self.gzip))
+        self.followed(edit).await
     }
 
     /// 내 게임을 템플릿으로 올리고 그 게임과 잇는다.

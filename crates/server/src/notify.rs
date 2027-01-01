@@ -882,14 +882,18 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("homework-notify-{}", new_id()));
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         let accounts = Arc::new(Accounts::open(vault.clone()).unwrap());
-        let homes = Arc::new(Homes::new(vault.clone()));
         let shelf = Arc::new(Shelf::open(vault.clone()).unwrap());
+        let homes = Arc::new(Homes::new(vault.clone(), shelf.clone()));
         // 행동력과 초기화 알림이 함께 밀린 계정에서, 첫 알림을 보내는 사이 `change`를 하고 어디로 무엇을 보냈는지 본다.
         let run = |name: &str, answers: Vec<Sent>, change: fn(&Notifier, &Account)| {
             let me = accounts.add(name, Secret::new("시험용 비밀번호"), |_| Ok(())).unwrap();
             let (now, meanwhile) = (DateTime::now_in_korea(), Meanwhile::default());
             let home = homes.open(me.data_file()).unwrap();
-            home.write(None, |_, _| Ok((sample(now).0, ()))).unwrap();
+            home.write(None, |db, _| {
+                db.games = sample(now).0;
+                Ok(())
+            })
+            .unwrap();
             let (sent, posts) = channel();
             let answers = Mutex::new(answers.into_iter());
             let notifier = Arc::new_cyclic(|weak: &std::sync::Weak<Notifier>| {
@@ -955,10 +959,17 @@ mod tests {
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         let accounts = Arc::new(Accounts::open(vault.clone()).unwrap());
         let me = accounts.add("me", Secret::new("시험용 비밀번호"), |_| Ok(())).unwrap();
-        let homes = Arc::new(Homes::new(vault.clone()));
         let shelf = Arc::new(Shelf::open(vault.clone()).unwrap());
+        let homes = Arc::new(Homes::new(vault.clone(), shelf.clone()));
         let now = DateTime::now_in_korea();
-        homes.open(me.data_file()).unwrap().write(None, |_, _| Ok((sample(now).0, ()))).unwrap();
+        homes
+            .open(me.data_file())
+            .unwrap()
+            .write(None, |db, _| {
+                db.games = sample(now).0;
+                Ok(())
+            })
+            .unwrap();
 
         // 첫 알림을 보내는 도중에 서버를 끈다.
         let (stop, quit) = Quit::pair();
@@ -992,8 +1003,8 @@ mod tests {
         let vault = Arc::new(Vault::open(folder.clone(), Some(&(new_id() + &new_id()))).unwrap());
         let accounts = Arc::new(Accounts::open(vault.clone()).unwrap());
         let me = accounts.add("me", Secret::new("시험용 비밀번호"), |_| Ok(())).unwrap();
-        let homes = Arc::new(Homes::new(vault.clone()));
         let shelf = Arc::new(Shelf::open(vault.clone()).unwrap());
+        let homes = Arc::new(Homes::new(vault.clone(), shelf.clone()));
         let (sent, posts) = channel();
         let answer = Arc::new(Mutex::new(Ok(())));
         let reply = answer.clone();
@@ -1009,7 +1020,11 @@ mod tests {
         assert!(!vault.path(&me.data_file()).exists(), "숙제가 없는 계정의 파일을 만들었다");
 
         let home = homes.open(me.data_file()).unwrap();
-        home.write(None, |_, _| Ok((sample(now).0, ()))).unwrap();
+        home.write(None, |db, _| {
+            db.games = sample(now).0;
+            Ok(())
+        })
+        .unwrap();
         assert!(notifier.test(&me).unwrap_err().message.contains("받을 곳"));
         let body = r#"{"target":{"kind":"ntfy","url":"https://ntfy.sh/topic-name"},"resetMinutes":0}"#;
         notifier.update(&me, &fields(body, SETTINGS).unwrap()).unwrap();

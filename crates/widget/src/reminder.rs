@@ -204,4 +204,23 @@ mod tests {
         data.mute_codes = true;
         assert_eq!(new_codes(&data, &old, &new, now), None);
     }
+
+    #[test]
+    fn 입장_마감_전에_알리고_꺼낼_날까지는_조용하다() {
+        let day = DateTime::day(2026, 12, 24);
+        let at = |minute: i64| day.plus(4 * HOUR + minute * MINUTE);
+        let raid = Task { cutoff_minutes: Some(20), ..task(TaskKind::Daily, false) };
+        let told = |game: &Game| {
+            let data = AppData { games: vec![game.clone()], reminder_minutes: 30, ..AppData::default() };
+            let mut reminders = Reminders::default();
+            (0..60).filter_map(|minute| Some((minute, reminders.check(&data, at(minute))?.text))).collect::<Vec<_>>()
+        };
+        // 05:00 초기화, 04:40 마감이므로 04:10에 한 번 알린다.
+        let game = game("a", "05:00", vec![raid]);
+        let expected = vec![(10, "게임 a: 1개 남음 (30분 뒤 마감)".to_owned())];
+        assert_eq!(told(&game), expected);
+        let rest = |until| Game { paused: true, paused_until: Some(until), ..game.clone() };
+        assert!(told(&rest(day.plus_days(1))).is_empty());
+        assert_eq!(told(&rest(day)), expected, "꺼낼 날이 되면 저장된 값을 고치지 않아도 알린다");
+    }
 }

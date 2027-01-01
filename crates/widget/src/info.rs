@@ -98,6 +98,8 @@ pub struct TaskInfo<'a> {
     pub count: i32,
     /// 다음에 저절로 바뀌는 때. 없으면 `DateTime::MAX`.
     pub next: DateTime,
+    /// 늦어도 이때까지 해야 한다. 입장 마감이 없으면 `next`와 같다.
+    pub deadline: DateTime,
     pub phase: SeasonPhase,
     /// 오늘까지 해야 하는 숙제인지 (완료 여부와 무관)
     pub due_today: bool,
@@ -111,12 +113,14 @@ pub struct TaskInfo<'a> {
 impl<'a> TaskInfo<'a> {
     pub fn new(game: &'a Game, task: &'a Task, now: DateTime) -> Self {
         let next = clock::next_reset(game, task, now);
+        let deadline = clock::effective_deadline(game, task, now);
         Self {
             game,
             task,
             now,
             count: clock::current_count(game, task, now),
             next,
+            deadline,
             phase: clock::phase(game, task, now),
             due_today: clock::is_due_today(game, task, now),
             own_reset: clock::has_own_reset(game, task, now),
@@ -146,14 +150,30 @@ impl<'a> TaskInfo<'a> {
         self.phase == SeasonPhase::Upcoming
     }
 
+    /// 입장 마감이 지났는지. 끝냈는지는 보지 않는다.
+    fn is_past(&self) -> bool {
+        self.deadline < self.next && self.deadline <= self.now
+    }
+
+    /// 못 끝낸 채 입장이 마감되어 초기화를 기다리는지. `clock::is_past_cutoff`와 같다.
+    pub fn is_closed(&self) -> bool {
+        self.is_past() && !self.is_done()
+    }
+
+    /// 이 숙제를 두고 다음에 챙길 때. 마감이 지났으면 초기화될 때다. 체크해도 달라지지 않는다.
+    pub fn due(&self) -> DateTime {
+        if self.is_past() { self.next } else { self.deadline }
+    }
+
     /// 진행률에 넣는, 지금 할 수 있는 숙제
     pub fn is_important(&self) -> bool {
         !self.task.is_optional && self.is_active()
     }
 
-    /// 초기화(시즌은 종료)가 하루도 안 남았는데 아직 안 한 숙제. 알림을 끈 게임은 재촉하지 않는다.
+    /// 마감(초기화, 시즌은 종료)이 하루도 안 남았는데 아직 안 한 숙제. 알림을 끈 게임과 이미 마감된 것은 재촉하지 않는다.
     pub fn is_urgent(&self) -> bool {
-        self.game.alerts() && self.own_reset && self.is_active() && !self.is_done() && self.next.since(self.now) < DAY
+        let open = self.is_active() && !self.is_done() && !self.is_past();
+        self.game.alerts_at(self.now) && self.own_reset && open && self.deadline.since(self.now) < DAY
     }
 
     /// 일주일 안에 끝나는데 아직 안 한 시즌 숙제 (마지막 날 포함)
@@ -180,15 +200,15 @@ impl<'a> TaskInfo<'a> {
         self.is_reversed && !self.is_ended()
     }
 
-    fn left(&self) -> String {
-        remaining(self.next.since(self.now))
+    fn left(&self, at: DateTime) -> String {
+        remaining(at.since(self.now))
     }
 
     /// 목록에 적는 남은 시간. 하루 넘게 남았으면 날수만 적고("3일"), 분까지는 마우스를 올리면 보인다.
-    fn brief(&self) -> String {
-        let days = whole_minutes(self.next.since(self.now)) / 1440;
+    fn brief(&self, at: DateTime) -> String {
+        let days = whole_minutes(at.since(self.now)) / 1440;
         if days == 0 || self.due_today {
-            return self.left();
+            return self.left(at);
         }
         // 시즌 숙제는 같은 줄의 "D-3"과 날수가 어긋나지 않게 한다.
         trf!("{}일", "{}d", self.days_left.map_or(days, i64::from))
@@ -211,7 +231,7 @@ impl<'a> TaskInfo<'a> {
         }
         match self.phase {
             SeasonPhase::Ended => tr!("종료됨", "Ended").into(),
-            SeasonPhase::Upcoming => trf!("{} 뒤 시작", "Starts in {}", self.brief()),
+            SeasonPhase::Upcoming => trf!("{} 뒤 시작", "Starts in {}", self.brief(self.next)),
             SeasonPhase::Active if self.next == DateTime::MAX => if self.has_period() {
                 tr!("종료일 없음", "No end date")
             } else {
@@ -220,7 +240,10 @@ impl<'a> TaskInfo<'a> {
             .into(),
             SeasonPhase::Active if done => {
                 let what = if season { tr!("종료", "Ends") } else { tr!("초기화", "Resets") };
-                trf!("{} 뒤 {what}", "{what} in {}", self.brief())
+                trf!("{} 뒤 {what}", "{what} in {}", self.brief(self.next))
+            }
+            SeasonPhase::Active if self.is_past() => {
+                trf!("입장 마감 · {} 뒤 초기화", "Entry closed · resets in {}", self.left(self.next))
             }
             // 남은 날은 같은 줄의 "D-5"에 있으므로 끝나는 때를 적는다.
             SeasonPhase::Active if self.days_left().is_some() => {
@@ -239,7 +262,7 @@ impl<'a> TaskInfo<'a> {
                 } else {
                     ""
                 };
-                trf!("{today}{} 남음", "{today}{} left", self.brief())
+                trf!("{today}{} 남음", "{today}{} left", self.brief(self.deadline))
             }
         }
     }
@@ -249,7 +272,7 @@ impl<'a> TaskInfo<'a> {
             theme::urgent()
         } else if self.is_ending_soon() || self.needs_period() {
             theme::soon()
-        } else if self.is_active() {
+        } else if self.is_active() && !self.is_closed() {
             theme::kind(self.task.kind)
         } else {
             theme::muted()
@@ -266,20 +289,29 @@ impl<'a> TaskInfo<'a> {
                 SeasonPhase::Upcoming => trf!(
                     "{} 뒤 시작 · 시작하면 체크가 풀려요",
                     "Starts in {} · it unchecks when it starts",
-                    self.left()
+                    self.left(self.next)
                 ),
                 SeasonPhase::Active if self.next == DateTime::MAX => {
                     tr!("종료일이 없어요", "There's no end date").into()
                 }
-                SeasonPhase::Active => trf!("{} 남음", "{} left", self.left()),
+                SeasonPhase::Active => trf!("{} 남음", "{} left", self.left(self.next)),
             };
             format!("{}\n{state}", self.period_long())
         } else if self.task.kind == TaskKind::Season {
             tr!("자동으로 초기화되지 않아요 · 새 시즌이 시작되면 체크를 직접 풀어 주세요\n\
              기간을 정하면 달력에 표시되고 시작할 때 체크가 풀려요", "It doesn't reset automatically · uncheck it when a new season starts\nSet dates to show it on the calendar and uncheck it at the start")
                 .into()
+        } else if self.deadline < self.next && !self.is_past() && !self.is_done() {
+            let (until, left) = (moment(self.deadline), self.left(self.deadline));
+            trf!(
+                "{until}에 입장 마감 · {left} 남음\n{}에 초기화",
+                "Entry closes {until} · {left} left\nResets {}",
+                moment(self.next)
+            )
         } else {
-            trf!("{}에 초기화 · {} 남음", "Resets {} · {} left", moment(self.next), self.left())
+            let left = self.left(self.next);
+            let tip = trf!("{}에 초기화 · {left} 남음", "Resets {} · {left} left", moment(self.next));
+            if self.is_closed() { tip + tr!("\n입장이 마감됐어요", "\nEntry has closed") } else { tip }
         };
         if self.is_counter() && !self.is_done() && !self.is_upcoming() {
             tip += tr!("\n누르면 +1", "\nClick for +1");
@@ -391,6 +423,16 @@ impl<'a> TaskInfo<'a> {
     }
 }
 
+/// `GameInfo::deadline`이 되면 일어나는 일.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Due {
+    Reset,
+    /// 초기화보다 먼저 입장이 막힌다.
+    Cutoff,
+    /// 남은 것이 모두 입장 마감되어 초기화를 기다린다. 할 수 있는 일이 없다.
+    Closed,
+}
+
 /// 게임 하나의 숙제 상태를 모두 구한 것.
 #[derive(Clone, Debug)]
 pub struct GameInfo<'a> {
@@ -405,20 +447,33 @@ pub struct GameInfo<'a> {
     /// 그중 오늘까지 해야 하는 것. 배지, 진행률, 기한은 이것만으로 계산한다.
     pub today: usize,
     pub today_done: usize,
-    /// 오늘 할 것 중 가장 먼저 초기화되는 때
+    /// 오늘 할 것 중 가장 먼저 마감되거나 초기화되는 때. 아직 할 수 있는 것부터 본다.
     pub deadline: Option<DateTime>,
+    pub due: Due,
 }
 
 impl<'a> GameInfo<'a> {
     /// 쉬는 게임을 뺀 모든 게임.
     pub fn all(games: &'a [Game], now: DateTime) -> Vec<Self> {
-        let shown = games.iter().enumerate().filter(|(_, game)| !game.paused);
+        let shown = games.iter().enumerate().filter(|(_, game)| !game.is_paused(now));
         shown.map(|(index, game)| Self::new(game, index, now)).collect()
     }
 
     pub fn new(game: &'a Game, index: usize, now: DateTime) -> Self {
         let tasks: Vec<_> = game.tasks.iter().map(|task| TaskInfo::new(game, task, now)).collect();
-        let mut info = Self { game, now, index, tasks, important: 0, done: 0, today: 0, today_done: 0, deadline: None };
+        let mut info = Self {
+            game,
+            now,
+            index,
+            tasks,
+            important: 0,
+            done: 0,
+            today: 0,
+            today_done: 0,
+            deadline: None,
+            due: Due::Reset,
+        };
+        let mut nearest = None;
         for task in info.tasks.iter().filter(|t| t.is_important()) {
             let (done, today) = (task.is_done() as usize, task.due_today as usize);
             info.important += 1;
@@ -426,8 +481,17 @@ impl<'a> GameInfo<'a> {
             info.today += today;
             info.today_done += done & today;
             if today > done {
-                info.deadline = Some(info.deadline.map_or(task.next, |at| at.min(task.next)));
+                let due = match task.deadline < task.next {
+                    _ if task.is_closed() => Due::Closed,
+                    true => Due::Cutoff,
+                    false => Due::Reset,
+                };
+                let found = (due == Due::Closed, task.due(), due);
+                nearest = Some(nearest.map_or(found, |old: (bool, DateTime, Due)| old.min(found)));
             }
+        }
+        if let Some((_, at, due)) = nearest {
+            (info.deadline, info.due) = (Some(at), due);
         }
         info
     }
@@ -450,9 +514,23 @@ impl<'a> GameInfo<'a> {
         self.important > 0 && self.done == self.important
     }
 
-    /// 오늘 할 숙제가 3시간 안에 초기화된다. 알림을 끈 게임은 재촉하지 않는다.
+    /// 오늘 할 숙제가 3시간 안에 마감되거나 초기화된다. 알림을 끈 게임과 이미 모두 마감된 게임은 재촉하지 않는다.
     pub fn is_urgent(&self) -> bool {
-        self.game.alerts() && self.deadline.is_some_and(|at| at.since(self.now) < 3 * HOUR)
+        let soon = self.deadline.is_some_and(|at| at.since(self.now) < 3 * HOUR);
+        self.game.alerts_at(self.now) && self.due != Due::Closed && soon
+    }
+
+    /// 오늘 할 것이 남은 게임을 급한 것부터 세우는 순서. 이미 마감된 것은 뒤로 간다.
+    pub fn urgency(&self) -> Option<(bool, DateTime)> {
+        Some((self.due == Due::Closed, self.deadline?))
+    }
+
+    /// 게임 이름 옆에 적는 남은 시간. 할 것이 없으면 비운다.
+    pub fn deadline_text(&self) -> String {
+        match self.deadline {
+            Some(_) if self.due == Due::Closed => tr!("입장 마감", "closed").into(),
+            at => at.map(|at| remaining(at.since(self.now))).unwrap_or_default(),
+        }
     }
 
     pub fn ending_soon(&self) -> usize {
@@ -503,11 +581,12 @@ impl<'a> GameInfo<'a> {
             let mut tip = match self.deadline {
                 Some(at) => {
                     let left = remaining(at.since(self.now));
-                    trf!(
-                        "{name} · 오늘까지 {}개 남음 · {left} 뒤 초기화",
-                        "{name} · {} left today · resets in {left}",
-                        self.remaining()
-                    )
+                    let when = match self.due {
+                        Due::Reset => trf!("{left} 뒤 초기화", "resets in {left}"),
+                        Due::Cutoff => trf!("{left} 뒤 입장 마감", "entry closes in {left}"),
+                        Due::Closed => trf!("입장 마감 · {left} 뒤 초기화", "entry closed · resets in {left}"),
+                    };
+                    trf!("{name} · 오늘까지 {}개 남음 · {when}", "{name} · {} left today · {when}", self.remaining())
                 }
                 None => trf!("{name} · 오늘 할 숙제 완료", "{name} · done for today"),
             };

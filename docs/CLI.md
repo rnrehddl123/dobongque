@@ -181,7 +181,8 @@ Remove-Item -LiteralPath $file, $calendar, $list   # 예제에서 만든 임시 
 | `events [--game ID] [--month yyyy-MM]` | `[{gameId,gameName,presetId?,id,name,isOptional,phase,startDate?,endDate?,startsAt?,endsAt?,reversed,count,target,done,sourceKey?,sourceUrl?,video?,note?}]`. `phase`는 `Active`, `Upcoming`, `Ended`. `reversed`는 기간을 고쳐야 하는 [뒤집힌 일정](DESIGN.md#초기화와-긴급-표시)이다. 달을 주면 그 달에 걸친 일정만 |
 | `event-put --game ID\|--preset ID --key 키` | `{created,changed,task}`. 새 키면 시즌 숙제를 추가하며 `--name`이 필요하다. [옵션](#숙제와-일정-옵션) |
 | `events-read --ics 경로 --game ID\|--preset ID [--category '분류,분류']` | `{events: [{game 또는 preset,key,name,start,startTime,end?,endTime?,url?}],ended,skipped: [{name,reason}],categories[]}`. 다른 달력의 iCalendar 파일에서 아직 끝나지 않은 일정을 고른다. 파일에 적힌 것만 읽고 아무것도 저장하지 않는다. `ended`는 이미 끝나서 뺀 수다 |
-| `events-import --file 경로` | `{created,updated,unchanged,items: [{key,gameId,id,result}],skipped: [{key,reason}]}`. `result`는 `created`, `updated`, `unchanged` 가운데 하나다 |
+| `events-import --file 경로` | `{created,updated,unchanged,items: [{key,gameId,id,result}],skipped: [{key,reason}]}`. `result`는 `created`, `updated`, `unchanged` 가운데 하나다. `video`, `note`도 받으며 `null`이면 지운다 |
+| `tasks-import --file 경로` | `{created,updated,unchanged,items[],skipped[]}`. 기간이 없는 반복 숙제를 이름 기준으로 한꺼번에 넣거나 고친다. `weekday`, `day`, `cutoff`, `note`, `video` 등을 받으며 하나라도 잘못되면 전체를 저장하지 않는다 |
 | `events-export --ics 경로 [--game ID] [--undone]` | `{file,events,skipped[]}`. 진행 중이거나 예정인 일정을 iCalendar 파일로 쓴다. 숙제 파일은 바꾸지 않으므로 `saved`는 `false`다. `skipped`는 시작하기 전에 끝나서 뺀 일정으로 `events`와 같은 모양이다 |
 
 `events-export`는 다 쓴 뒤에 바꾸므로 실패하면 전의 달력이 남는다. **숙제 파일과 같은 파일이면** 상대 경로, 대소문자, 하드 링크로 적어도, `--dry-run`이어도 거부한다(`Store::check_export`).
@@ -193,7 +194,7 @@ Remove-Item -LiteralPath $file, $calendar, $list   # 예제에서 만든 임시 
 | `codes [--game ID] [--unused]` | `[{gameId,gameName,used,code,rewards,verified,addedAt?,expiresAt?,url?,source?}]`. 지금 쓸 수 있는 리딤코드. `verified`가 `false`면 되는지 확인되지 않은 것이다. `source`는 서버가 모아 온 사이트의 이름이고 관리자가 적은 코드에는 없다 |
 | `code-use --game ID --code 코드 [--used true/false]` | `{game,code,used,changed}`. 썼다고 적거나 되돌린다 |
 | `stamina --game ID [--count 값] [--max 값] [--seconds 초] [--goal 값]`, `stamina --game ID --clear` | `{kind:{label,max?,seconds?,spends[]}?,stamina:{count,max,seconds,fullAt,goalAt?,at}?}`. 옵션이 없거나 `--goal`만 있으면 조회. `--goal`은 저장하지 않으며 최대보다 크면 거부한다. 적지 않은 값은 지금 것이나 알려진 것을 쓴다 |
-| `api --path 주소 [--method 방법] [--file 본문.json]` | 서버의 응답 그대로. 위젯의 로그인으로 [HTTP API](API.md)를 부른다. `GET`이 아니면 `saved`가 `true`다. `--dry-run`이면 `GET`이 아닌 요청은 보내지 않고 `{method,path,body}`를 보여 준다. 로그인, 비밀번호, 동기화 주소는 부를 수 없다 |
+| `api --path 주소 [--method 방법] [--file 본문.json]` | 서버의 응답 그대로. 위젯의 로그인으로 [HTTP API](API.md)를 부른다. `GET`이 아니면 `saved`가 `true`다. `--dry-run`이면 `GET`이 아닌 요청은 보내지 않고 `{method,path,body}`를 보여 주며 알림 수신처의 비밀과 쿼리 토큰을 가린다. 로그인, 비밀번호, 동기화 주소는 부를 수 없다 |
 
 ### 객체
 
@@ -217,6 +218,7 @@ Remove-Item -LiteralPath $file, $calendar, $list   # 예제에서 만든 임시 
 | `--monthly HH:mm\|none` | 월간 초기화 시각. 없으면 게임 기본 시각을 쓴다 |
 | `--anchor yyyy-MM-dd\|none` | 격주 기준일 |
 | `--paused true\|false` | 보관. 화면, 집계, 알림에서 빼고 기록은 둔다 |
+| `--paused-until yyyy-MM-dd\|none` | 그날 0시까지 보관하고 저절로 꺼낸다. 오늘보다 뒤의 날짜만 받으며 날짜를 주면 보관도 함께 켜진다 |
 | `--muted true\|false` | 알림과 긴급 표시만 끈다 |
 | `--icon 그림파일\|none` | 24KB, 512×512픽셀 이하의 PNG나 JPEG만 받고 줄여 주지 않는다 |
 | `--preset ID\|none` | 템플릿과 연결만 설정한다. 숙제도 가져오려면 `preset-add`를 쓴다 |
@@ -234,6 +236,9 @@ Remove-Item -LiteralPath $file, $calendar, $list   # 예제에서 만든 임시 
 | `--optional true\|false` | 부가 숙제인지. 기본은 중요 숙제다 |
 | `--target 양의정수` | 목표 횟수. 기본은 1회다. 목표를 직접 바꾸면 현재 횟수를 새 상한까지 유지한다. 1/1을 3회로 바꾸면 1/3이다 |
 | `--reset HH:mm\|none` | 이 숙제만의 초기화 시각. 시즌 숙제는 시작하는 시각이다 |
+| `--weekday Monday\|none` | 주간 숙제만 따로 정하는 초기화 요일 |
+| `--day 1~31\|none` | 월간 숙제만 따로 정하는 초기화 날짜. 그 날짜가 없는 달은 말일이다 |
+| `--cutoff 분\|none` | 초기화 1~720분 전에 입장이 막히는 숙제의 마감 시간. 시즌 숙제에는 쓰지 않는다 |
 | `--anchor yyyy-MM-dd\|none` | 격주 기준일 |
 | `--start yyyy-MM-dd\|none`, `--end yyyy-MM-dd\|none` | 시즌 숙제의 시작일과 종료일 |
 | `--end-time HH:mm\|none` | 시즌 숙제가 끝나는 시각. 없으면 시작하는 시각과 같다 |

@@ -1,7 +1,7 @@
 //! 알림 영역(트레이)의 아이콘. 위젯을 숨겨도 오늘 남은 중요 숙제 수를 보여 준다.
 
 use crate::canvas::{Area, Canvas, Color, Paint};
-use crate::info::{GameInfo, Today, remaining};
+use crate::info::{GameInfo, Today};
 use crate::text::Font;
 use crate::ui::{Align, Tools, Ui};
 use crate::window::{self, TRAY, Window};
@@ -37,24 +37,18 @@ impl Badge {
         }
     }
 
-    /// 아이콘에 마우스를 올리면 보이는 설명. 먼저 초기화되는 게임부터 남은 수와 시간을 적는다.
+    /// 아이콘에 마우스를 올리면 보이는 설명. 먼저 마감되는 게임부터 남은 수와 시간을 적는다.
     pub fn tip(self, games: &[GameInfo]) -> String {
         let Self::Left { count, .. } = self else {
             return tr!("도봉퀘 · 오늘 할 숙제가 없어요", "DobongQue · nothing left today").into();
         };
         let mut tip = trf!("도봉퀘 · 오늘 {count}개 남음", "DobongQue · {count} left today");
-        let mut left: Vec<_> = games.iter().filter_map(|g| Some((g.deadline?, g))).collect();
+        let mut left: Vec<_> = games.iter().filter_map(|g| Some((g.urgency()?, g))).collect();
         left.sort_by_key(|(at, _)| *at);
         let length = |text: &str| text.encode_utf16().count();
         let mut rest = left.len();
-        for (at, game) in left.into_iter().take(TIP_GAMES) {
-            let line = trf!(
-                "\n{} {}개 · {}",
-                "\n{}: {} · {}",
-                game.game.name,
-                game.remaining(),
-                remaining(at.since(game.now))
-            );
+        for (_, game) in left.into_iter().take(TIP_GAMES) {
+            let line = trf!("\n{} {}개 · {}", "\n{}: {} · {}", game.game.name, game.remaining(), game.deadline_text());
             let more = if rest > 1 { length(&others(rest - 1)) } else { 0 };
             if length(&tip) + length(&line) + more > TIP_LENGTH {
                 break;
@@ -278,6 +272,11 @@ mod tests {
         assert_eq!(tip(&[]), "도봉퀘 · 오늘 할 숙제가 없어요");
         let few = [game("나중", "05:00", 2), game("할 것 없음", "02:00", 0), game("먼저", "03:30", 1)];
         assert_eq!(tip(&few), "도봉퀘 · 오늘 3개 남음\n먼저 1개 · 2시간 30분\n나중 2개 · 4시간 0분");
+        // 이미 입장이 막힌 게임은 급하지 않다.
+        let raid = Task { cutoff_minutes: Some(180), ..Task::default() };
+        let closed = Game { tasks: vec![raid], ..game("마감", "02:00", 0) };
+        let text = tip(&[closed, game("나중", "05:00", 2)]);
+        assert_eq!(text, "도봉퀘 · 오늘 3개 남음\n나중 2개 · 4시간 0분\n마감 1개 · 입장 마감");
         let many: Vec<_> = (0..6).map(|i| game(&format!("게임{i}"), "05:00", 1)).collect();
         let text = tip(&many);
         assert!(text.contains("게임3") && !text.contains("게임4") && text.ends_with("\n외 2개 게임"), "{text}");
