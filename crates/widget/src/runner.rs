@@ -2,14 +2,16 @@
 //!
 //! 바로 가기는 적힌 프로그램, 인수, 시작 위치를 읽어 직접 켠다. 그럴 수 없는 것은 더블클릭한 것처럼 윈도우에 맡긴다.
 //! 출력은 파이프가 아니라 파일로 받는다. adb처럼 뒤에 남는 프로그램이 파이프를 물려받으면 끝난 줄 모르기 때문이다.
+//! 결과는 표준 출력에서만 읽으므로 임시 파일에 따로 받아 로그로 옮겨 적는다. 표준 오류는 로그로 바로 간다.
 
 use crate::lang;
 use crate::launch::target;
-use crate::macros::{End, Report, Start};
+use crate::macros::{End, MARK, Report, Start};
 use crate::window::{Window, wide};
-use dobongque_core::{DateTime, launch};
+use dobongque_core::{DateTime, ids::new_id, launch};
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::os::windows::fs::{FileExt, OpenOptionsExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
@@ -21,9 +23,10 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Shell::{IShellLinkDataList, IShellLinkW, SLDF_RUNAS_USER, ShellLink};
 use windows::core::{HSTRING, Interface};
 use windows_sys::Win32::Foundation::{
-    DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_ELEVATION_REQUIRED, GetLastError, HANDLE, WAIT_OBJECT_0,
+    DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_ELEVATION_REQUIRED, GetLastError, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Globalization::{CP_OEMCP, MultiByteToWideChar};
+use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
 use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject};
 use windows_sys::Win32::System::Threading::*;
@@ -35,8 +38,14 @@ use windows_sys::w;
 
 /// 멈춘 프로세스에 남기는 종료 코드. Ctrl+C로 끝낸 프로그램과 같다.
 const STOPPED: u32 = 0xC000_013A;
-/// 로그가 이보다 크면 끝부분에서만 결과를 찾는다 (바이트)
+/// 로그가 이보다 크면 글자를 한 가지로 맞추지 않는다 (바이트)
 const TAIL: u64 = 4 * 1024 * 1024;
+/// 표준 출력을 한 번에 읽는 크기 (바이트)
+const CHUNK: usize = 256 * 1024;
+/// 도는 동안 표준 출력을 로그로 옮기는 간격 (밀리초)
+const POLL: u32 = 500;
+/// 한 줄이 끝나지 않아도 메모리를 계속 늘리지 않는다.
+const MAX_LINE: usize = 4 * 1024 * 1024;
 /// 로그를 남겨 두는 날수와 개수
 const KEEP_DAYS: i64 = 30;
 const KEEP: usize = 100;
@@ -90,11 +99,25 @@ pub fn start(
         note(trf!("실행: {}", "Command: {}", command.line));
     }
     let values = values(start, data);
-    let launched = match found.and_then(|command| match spawn(&command, &values, log.as_ref().map(|log| &log.file)) {
-        Err(ERROR_ELEVATION_REQUIRED) => Err(needs_admin()),
-        other => Ok(other),
-    }) {
-        Ok(launched) => launched.map(|(process, job)| (Some(process), job)),
+    let direct = found.and_then(|command| {
+        // 결과를 받을 곳이 없으면 `done:false`를 놓치므로 시작하지 않는다.
+        let mut folders = vec![std::env::temp_dir()];
+        folders.extend(data.parent().filter(|folder| folder.is_absolute()).map(Path::to_owned));
+        let launched = Output::create(&folders).map_err(|error| error.raw_os_error().unwrap_or_default() as u32);
+        match launched.and_then(|output| {
+            let (process, job) = spawn(&command, &values, &output.file, log.as_ref().map(|log| &log.file))?;
+            Ok((process, job, output))
+        }) {
+            Err(ERROR_ELEVATION_REQUIRED) => Err(needs_admin()),
+            other => Ok(other),
+        }
+    });
+    let mut output = None;
+    let launched = match direct {
+        Ok(launched) => launched.map(|(process, job, from)| {
+            output = Some(from);
+            (Some(process), job)
+        }),
         Err(why) => {
             let mut note = |text: String| log.iter_mut().for_each(|log| log.line(&text));
             note(trf!(
@@ -104,22 +127,31 @@ pub fn start(
             open(owner, &path)
         }
     };
-    let log = log.map(|log| log.path);
     let (process, job) = match launched {
         Ok((process, job)) => (process.map(Arc::new), job),
         Err(_) => {
-            log.iter().for_each(|log| _ = fs::remove_file(log));
+            log.map(|log| log.path).iter().for_each(|log| _ = fs::remove_file(log));
             return Err(tr!("매크로를 실행하지 못했어요", "Couldn't run the macro"));
         }
     };
-    let (waited, output, language) = (process.clone(), log.clone(), lang::current());
+    let path = log.as_ref().map(|log| log.path.clone());
+    let (waited, language) = (process.clone(), lang::current());
     thread::spawn(move || {
         lang::set(language);
+        if let (Some(process), Some(output)) = (&waited, &mut output) {
+            while unsafe { WaitForSingleObject(raw(&**process), POLL) } == WAIT_TIMEOUT {
+                // 읽지 못한 것은 다음에 이어서 읽는다.
+                let _ = output.pour(log.as_mut().map(|log| &mut log.file));
+            }
+        }
         let end = waited.and_then(|process| wait(&process)).map_or(End::Unknown, End::Code);
-        let report = output.and_then(|log| finish(&log, &end).ok()).unwrap_or_default();
+        // 윈도우에 맡긴 것은 출력이 없으므로 종료 코드만 본다.
+        let report = output.map(|output| output.report(log.as_mut().map(|log| &mut log.file))).unwrap_or_default();
+        // 로그를 마무리하지 못해도 결과는 그대로다.
+        log.map(|log| log.path).iter().for_each(|log| _ = finish(log, &end));
         done(end, report);
     });
-    Ok(Running { process, job, log })
+    Ok(Running { process, job, log: path })
 }
 
 /// 끝날 때까지 기다려 종료 코드를 읽는다.
@@ -269,18 +301,18 @@ fn environment(values: &[(&str, String)]) -> Vec<u16> {
 
 type Launched<T> = Result<(T, Option<OwnedHandle>), u32>;
 
-/// 프로그램을 콘솔 창 없이 직접 켠다. 표준 출력과 오류는 로그로 간다. 실패하면 윈도우의 오류 번호다.
-fn spawn(command: &Command, values: &[(&str, String)], log: Option<&File>) -> Launched<OwnedHandle> {
+/// 프로그램을 콘솔 창 없이 직접 켠다. 표준 출력은 `output`으로, 오류는 로그로 간다. 실패하면 윈도우의 오류 번호다.
+fn spawn(command: &Command, values: &[(&str, String)], output: &File, log: Option<&File>) -> Launched<OwnedHandle> {
     let error = |error: io::Error| error.raw_os_error().unwrap_or_default() as u32;
     let nothing = File::options().read(true).write(true).open("NUL").map_err(error)?;
-    let (input, output) = (shared(&nothing)?, shared(log.unwrap_or(&nothing))?);
+    let (input, output, errors) = (shared(&nothing)?, shared(output)?, shared(log.unwrap_or(&nothing))?);
     let startup = STARTUPINFOW {
         cb: size_of::<STARTUPINFOW>() as u32,
         dwFlags: STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW,
         wShowWindow: command.show,
         hStdInput: raw(&input),
         hStdOutput: raw(&output),
-        hStdError: raw(&output),
+        hStdError: raw(&errors),
         ..Default::default()
     };
     let (program, folder) = (wide(&command.program.to_string_lossy()), wide(&command.folder.to_string_lossy()));
@@ -352,6 +384,96 @@ fn open(owner: &Window, path: &Path) -> Launched<Option<OwnedHandle>> {
         let process = (!info.hProcess.is_null()).then(|| OwnedHandle::from_raw_handle(info.hProcess));
         let job = process.as_ref().and_then(gather);
         Ok((process, job))
+    }
+}
+
+// ───── 표준 출력 ─────
+
+/// 표준 출력을 받는 임시 파일. 물려받은 프로그램까지 모두 닫으면 윈도우가 지운다.
+struct Output {
+    /// 덧붙이기로만 열어서, 여기서 읽는 자리가 매크로가 쓰는 자리를 옮기지 않는다.
+    file: File,
+    /// 로그로 옮긴 데까지의 크기
+    read: u64,
+    /// 아직 끝나지 않은 한 줄과 마지막으로 읽은 결과만 남긴다.
+    line: Vec<u8>,
+    report: Report,
+}
+
+impl Output {
+    /// 만들 수 있는 첫 폴더에 만든다.
+    fn create(folders: &[PathBuf]) -> io::Result<Self> {
+        let mut failed = ErrorKind::NotFound.into();
+        for folder in folders {
+            let path = folder.join(format!("dobongque-{}.out", new_id()));
+            let mut options = File::options();
+            options.read(true).append(true).create_new(true).custom_flags(FILE_FLAG_DELETE_ON_CLOSE);
+            match options.open(path) {
+                Ok(file) => return Ok(Self { file, read: 0, line: Vec::new(), report: Report::default() }),
+                Err(error) => failed = error,
+            }
+        }
+        Err(failed)
+    }
+
+    /// 경계에서 잘린 글자와 JSON은 줄이 끝난 다음 읽는다.
+    fn read_line(&mut self) {
+        let line = &self.line;
+        if line.windows(MARK.len()).any(|part| part == MARK.as_bytes()) {
+            let text = decode(line);
+            if line.len() > MAX_LINE && text.trim_start().starts_with(MARK) {
+                self.report = Self::unreadable();
+            } else if let Some(report) = Report::line(&text) {
+                self.report = report;
+            }
+        }
+        self.line.clear();
+    }
+
+    fn unreadable() -> Report {
+        let why = tr!("매크로의 출력을 읽지 못했어요", "Couldn't read the macro's output");
+        Report { message: Some(why.into()), stamina: None, done: false }
+    }
+
+    /// 새로 나온 부분을 로그로 옮기고 결과 줄을 챙긴다.
+    /// 뒤에 남은 프로그램이 계속 적어도 끝나도록, 부른 때까지 나온 것만 읽는다.
+    fn pour(&mut self, mut log: Option<&mut File>) -> io::Result<()> {
+        let end = self.file.metadata()?.len();
+        if self.read >= end {
+            return Ok(());
+        }
+        let mut room = vec![0; CHUNK];
+        while self.read < end {
+            let want = (end - self.read).min(CHUNK as u64) as usize;
+            let count = self.file.seek_read(&mut room[..want], self.read)?;
+            if count == 0 {
+                return Err(ErrorKind::UnexpectedEof.into());
+            }
+            let bytes = &room[..count];
+            for part in bytes.split_inclusive(|byte| matches!(byte, b'\r' | b'\n')) {
+                let ended = matches!(part.last(), Some(b'\r' | b'\n'));
+                let take = (part.len() - usize::from(ended)).min(MAX_LINE + 1 - self.line.len());
+                self.line.extend_from_slice(&part[..take]);
+                if ended {
+                    self.read_line();
+                }
+            }
+            if let Some(log) = log.as_deref_mut() {
+                // 로그를 적지 못해도 결과는 읽는다.
+                let _ = log.write_all(bytes);
+            }
+            self.read += bytes.len() as u64;
+        }
+        Ok(())
+    }
+
+    /// 남은 것을 옮기고 매크로가 알려 준 결과를 읽는다. 읽지 못하면 `done:false`였을 수 있으므로 체크하지 않게 한다.
+    fn report(mut self, log: Option<&mut File>) -> Report {
+        if self.pour(log).is_err() {
+            return Self::unreadable();
+        }
+        self.read_line();
+        self.report
     }
 }
 
@@ -436,13 +558,13 @@ fn prune(folder: &Path, now: DateTime) {
     }
 }
 
-/// 끝난 모습을 로그에 적고 매크로가 알려 준 결과를 읽는다.
-fn finish(path: &Path, end: &End) -> io::Result<Report> {
+/// 로그의 글자를 맞추고 끝난 모습을 적는다.
+fn finish(path: &Path, end: &End) -> io::Result<()> {
     let mut file = File::options().read(true).append(true).open(path)?;
     let size = file.metadata()?.len();
     file.seek(SeekFrom::Start(size.saturating_sub(TAIL)))?;
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
+    (&mut file).take(TAIL).read_to_end(&mut bytes)?;
     let text = decode(&bytes);
     if size <= TAIL && text.as_bytes() != bytes {
         // 메모장에서 글자가 깨지지 않게 한 가지로 맞춘다.
@@ -454,8 +576,7 @@ fn finish(path: &Path, end: &End) -> io::Result<Report> {
         _ => tr!("끝나는 때를 알 수 없음", "Its end can't be tracked").into(),
     };
     let gap = if text.is_empty() || text.ends_with('\n') { "" } else { "\r\n" };
-    write!(file, "{gap}== {line}\r\n")?;
-    Ok(Report::read(&text))
+    write!(file, "{gap}== {line}\r\n")
 }
 
 /// 프로그램마다 UTF-8로도, 콘솔의 코드 페이지로도 적으므로 줄마다 가려 읽는다.
@@ -515,9 +636,18 @@ pub mod tests {
     type Ends = Receiver<(End, Report)>;
 
     fn run(folder: &Folder, path: &Path, values: Vec<(&'static str, String)>) -> Result<(Running, Ends), &'static str> {
+        run_as("보스: 3회", folder, path, values)
+    }
+
+    fn run_as(
+        name: &str,
+        folder: &Folder,
+        path: &Path,
+        values: Vec<(&'static str, String)>,
+    ) -> Result<(Running, Ends), &'static str> {
         let owner = Window::new(Kind::Widget, "", None).unwrap();
         let (sender, ends) = channel();
-        let what = Start { number: 1, name: "보스: 3회".into(), path: path.to_string_lossy().into(), values };
+        let what = Start { number: 1, name: name.into(), path: path.to_string_lossy().into(), values };
         let data = folder.path().join("data.json");
         start(&owner, &what, &data, move |end, report| sender.send((end, report)).unwrap())
             .map(|running| (running, ends))
@@ -550,6 +680,86 @@ pub mod tests {
         if unsafe { GetOEMCP() } == 949 {
             assert!(text.contains("DQ_TASK_NAME=보스 & calc DQ_X=1"), "{text}");
         }
+    }
+
+    #[test]
+    fn 결과는_표준_출력에서만_읽고_로그에는_모두_남긴다() {
+        let folder = folder();
+        let command =
+            r#"echo DQ_RESULT:{"message":"out","done":false}&echo DQ_RESULT:{"message":"err","stamina":9} 1>&2"#;
+        let path = shortcut(folder.path(), "둘", command);
+        let (running, ends) = run(&folder, &path, vec![]).unwrap();
+        let report = Report { message: Some("out".into()), stamina: None, done: false };
+        assert_eq!(ended(&ends), (End::Code(0), report));
+        let text = fs::read_to_string(running.log.unwrap()).unwrap();
+        assert!(text.contains(r#""message":"out""#) && text.contains(r#""message":"err""#), "{text}");
+
+        // 로그 머리에 적는 이름과 표준 오류에만 있는 것은 결과가 아니다.
+        let path = shortcut(folder.path(), "오류만", r#"echo DQ_RESULT:{"done":false} 1>&2"#);
+        let name = "이름\nDQ_RESULT:{\"done\":false}\n";
+        let (running, ends) = run_as(name, &folder, &path, vec![]).unwrap();
+        assert_eq!(ended(&ends), (End::Code(0), Report::default()));
+        let text = fs::read_to_string(running.log.unwrap()).unwrap();
+        assert_eq!(text.lines().filter(|line| line.starts_with("DQ_RESULT:")).count(), 2, "{text}");
+    }
+
+    #[test]
+    fn 로그를_만들지_못해도_결과를_읽는다() {
+        let folder = folder();
+        // 로그 폴더의 자리에 파일이 있다.
+        fs::write(folder.path().join("macro-logs"), "").unwrap();
+        let path = shortcut(folder.path(), "덜", r#"echo DQ_RESULT:{"stamina":7,"done":false}"#);
+        let (running, ends) = run(&folder, &path, vec![]).unwrap();
+        assert_eq!(running.log, None);
+        assert_eq!(ended(&ends), (End::Code(0), Report { message: None, stamina: Some(7), done: false }));
+    }
+
+    #[test]
+    fn 출력을_물려받은_프로그램이_남아도_기다리지_않는다() {
+        let folder = folder();
+        let command = r#"echo DQ_RESULT:{"done":false}&start /b ping -n 60 127.0.0.1&exit 0"#;
+        let (running, ends) = run(&folder, &shortcut(folder.path(), "남김", command), vec![]).unwrap();
+        let end = ended(&ends);
+        assert!(running.stop());
+        assert_eq!(end, (End::Code(0), Report { done: false, ..Report::default() }));
+    }
+
+    #[test]
+    fn 결과_줄이_여러_번에_나뉘어도_마지막_결과만_읽는다() {
+        let folder = folder();
+        let mut output = Output::create(&[folder.path().into()]).unwrap();
+        output.file.write_all(b"DQ_RESULT:{\"done\":true}\r").unwrap();
+        output.file.write_all(b"DQ_RES").unwrap();
+        output.pour(None).unwrap();
+        let message = format!("ULT:{{\"done\":false,\"message\":\"{}\"}}\r", "가".repeat(CHUNK));
+        output.file.write_all(message.as_bytes()).unwrap();
+        output.file.write_all(b"DQ_RESULT:{broken").unwrap();
+        let report = output.report(None);
+        assert!(!report.done);
+        assert_eq!(report.message, Some("가".repeat(200)));
+    }
+
+    #[test]
+    fn 출력을_받지_못하면_체크하지_않는다() {
+        let folder = folder();
+        let missing = folder.path().join("없는 폴더");
+        assert!(Output::create(std::slice::from_ref(&missing)).is_err());
+        // 앞의 폴더에 만들 수 없으면 다음 폴더에 만든다. 결과 뒤에 출력이 아무리 많아도 놓치지 않는다.
+        let mut output = Output::create(&[missing, folder.path().into()]).unwrap();
+        output.file.write_all(b"DQ_RESULT:{\"done\":false}\r\n").unwrap();
+        output.file.write_all(&b"0123456789abcdef0123456789abcde\n".repeat(TAIL as usize / 32 + 1)).unwrap();
+        output.file.write_all(b"DQ_RESULT:{\"sta").unwrap();
+        output.pour(None).unwrap();
+        // 덜 적은 줄은 다 적은 뒤에 읽는다.
+        output.file.write_all(b"mina\":3,\"done\":false}").unwrap();
+        assert_eq!(output.report(None), Report { message: None, stamina: Some(3), done: false });
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0, "임시 파일을 남기지 않는다");
+
+        // 읽을 수 없는 파일
+        let file = File::options().append(true).create_new(true).open(folder.path().join("쓰기만")).unwrap();
+        (&file).write_all(b"DQ_RESULT:{}\n").unwrap();
+        let report = Output { file, read: 0, line: Vec::new(), report: Report::default() }.report(None);
+        assert!(!report.done && report.message.is_some());
     }
 
     #[test]
@@ -590,6 +800,8 @@ pub mod tests {
             })
         };
         assert!(wait_for(&|| active() >= 2), "ping까지 떴다");
+        let seen = || fs::read_to_string(running.log.as_ref().unwrap()).unwrap().contains("begin");
+        assert!(wait_for(&seen), "도는 동안에도 로그에 보인다");
         assert!(running.stop());
         assert_eq!(ended(&ends), (End::Code(STOPPED), Report::default()));
         assert!(wait_for(&|| active() == 0) && running.stop(), "이미 끝났으면 멈춘 것이다");

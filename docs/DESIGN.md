@@ -174,5 +174,6 @@
 - 동기화 본문에는 게임만 들어간다. `Left`, `Top`, `Topmost`, `Compact`, `ShowCalendar`, `ShowToday`, `HideDone`, `HideOptional`, `ReminderMinutes`, `StaminaMinutes`, `MuteCodes`, `MuteHotkey`, `Opacity`, `Theme`, `Language`, `LaunchPaths`, `TaskLaunchPaths`는 각 PC에 남는다.
 - 게임과 숙제는 계정마다 따로다. 계정의 ID는 스냅샷의 `serverId`이며, 이 PC의 숙제가 누구 것인지는 `SyncBase`의 `ServerId`로 안다. `dq.exe`는 지금 쓰는 계정의 `data.json`만 다룬다.
 - 위젯에서 다른 계정으로 로그인하면 묻지 않고 그 계정의 숙제로 바꾼다(`File::switch`). 쓰던 숙제는 같은 폴더의 `data.account-ID.json`에 보관하고, 그 계정으로 돌아오면 되살려 서버와 맞춘 뒤 이 파일을 지운다. 이 파일에는 아직 보내지 못한 편집이 있을 수 있으므로 함부로 지우지 않는다.
+- [매크로](MACROS.md#돌리고-멈추기)가 돌거나 기다리는 동안에는 전환을 미룬다. 밖에서 다른 계정의 파일을 복원하면 대기열을 비우고, 실행 중인 매크로가 끝나도 새 계정에 결과를 적지 않는다.
 - 어느 계정에도 연결한 적 없는 숙제는 계정이 비어 있으면 올리고, 계정에 게임이 있으면 서버의 것을 쓰면서 `data.account-local1.json`처럼 번호를 붙여 보관한다. 이 파일은 저절로 되살리지 않는다.
 - 새 계정이라 비어 있으면 템플릿 창을 연다. 웹에서 받은 위젯은 처음 켤 때 템플릿 창 대신 받은 서버의 주소를 채운 연결 창을 연다.

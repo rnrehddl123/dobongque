@@ -742,6 +742,12 @@ impl State {
         self.toast = None;
     }
 
+    /// 두 계정의 숙제가 우연히 같아도 이전 계정의 기록을 되살리거나 로그를 열지 않는다.
+    pub(crate) fn forget_account(&mut self) {
+        self.forget();
+        self.macros.forget_account();
+    }
+
     // ───── 숙제 편집 ─────
 
     /// 저장되는 순서를 화면의 구역 순서와 맞춘다. 구역 안의 순서는 그대로다.

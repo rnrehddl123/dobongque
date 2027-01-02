@@ -1648,7 +1648,11 @@ impl<'a> View<'a> {
         let Some((id, index, total)) = macros.running() else { return };
         // 도는 동안 지운 숙제도 멈출 수는 있어야 한다.
         let info = self.state.task(id);
-        let name = info.as_ref().map_or(tr!("지운 숙제", "Deleted task"), |info| &info.task.name);
+        let name = match &info {
+            Some(info) => &info.task.name,
+            None if id.is_empty() => tr!("이전 계정의 숙제", "Previous account's task"),
+            None => tr!("지운 숙제", "Deleted task"),
+        };
         let stopping = macros.phase(id) == Phase::Stopping;
         let text = if stopping {
             trf!("중지하는 중: {name}", "Stopping: {name}")

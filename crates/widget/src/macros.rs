@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
 /// 매크로가 결과를 알려 주는 줄의 머리. 뒤에 JSON 객체 하나가 온다.
-const MARK: &str = "DQ_RESULT:";
+pub(crate) const MARK: &str = "DQ_RESULT:";
 /// 매크로가 준 말에서 보여 줄 글자 수
 const MESSAGE: usize = 200;
 
@@ -47,8 +47,11 @@ impl Default for Report {
 impl Report {
     /// 출력에서 마지막 결과 줄을 읽는다. 없거나 잘못 적었으면 종료 코드만 본다.
     pub fn read(output: &str) -> Self {
-        let lines = output.rsplit(['\n', '\r']).filter_map(|line| line.trim().strip_prefix(MARK));
-        lines.into_iter().find_map(Self::parse).unwrap_or_default()
+        output.rsplit(['\n', '\r']).find_map(Self::line).unwrap_or_default()
+    }
+
+    pub(crate) fn line(line: &str) -> Option<Self> {
+        Self::parse(line.trim().strip_prefix(MARK)?)
     }
 
     /// 모르는 항목과 모양이 다른 값은 건너뛴다.
@@ -90,7 +93,7 @@ pub enum Phase {
 #[derive(Clone, Debug)]
 struct Turn {
     task: Id,
-    /// 한꺼번에 넣었다. 기다리는 사이 끝낸 숙제면 건너뛴다.
+    /// 한꺼번에 넣었다. 기다리는 사이 끝냈거나 입장이 마감된 숙제면 건너뛴다.
     batch: bool,
 }
 
@@ -99,6 +102,9 @@ struct Turn {
 struct Run {
     number: u64,
     task: Id,
+    /// 도는 동안 숙제를 지워도 알릴 수 있게 시작할 때의 이름과 게임을 적어 둔다.
+    name: String,
+    game: Id,
     /// 시작할 때의 다음 초기화. 이때를 넘겨 끝나면 어느 주기에 한 것인지 알 수 없다.
     until: DateTime,
     stopping: bool,
@@ -139,6 +145,19 @@ pub struct Macros {
 }
 
 impl Macros {
+    /// 밖에서 다른 계정 파일로 바꿔도 도는 프로세스는 끝까지 추적한다.
+    /// 빈 ID는 어떤 숙제에도 붙지 않아 이전 결과가 새 계정에 들어가지 않는다.
+    pub(crate) fn forget_account(&mut self) {
+        self.turns.clear();
+        self.logs.clear();
+        self.tally = Tally::default();
+        if let Some(run) = &mut self.run {
+            run.task.clear();
+            run.game.clear();
+            run.name = tr!("이전 계정의 숙제", "Previous account's task").into();
+        }
+    }
+
     pub fn is_busy(&self) -> bool {
         self.run.is_some() || !self.turns.is_empty()
     }
@@ -172,6 +191,9 @@ impl Macros {
     pub fn rename(&mut self, old: &str, new: &str) {
         let ids = self.turns.iter_mut().map(|turn| &mut turn.task).chain(self.run.iter_mut().map(|run| &mut run.task));
         ids.filter(|id| *id == old).for_each(|id| *id = new.into());
+        if let Some(log) = self.logs.remove(old) {
+            self.logs.insert(new.into(), log);
+        }
     }
 }
 
@@ -193,7 +215,8 @@ impl State {
     /// 매크로가 있는 숙제 중 지금 할 수 있는데 아직 안 한 것. 화면에 보이는 순서다.
     pub fn macros_left(&self, game: &str) -> Vec<Id> {
         let tasks = self.game(game).map(|game| &game.tasks[..]).unwrap_or_default();
-        let open = |id: &str| self.task(id).is_some_and(|info| info.is_active() && !info.is_done());
+        let open =
+            |id: &str| self.task(id).is_some_and(|info| info.is_active() && !info.is_done() && !info.is_closed());
         let mut left: Vec<_> =
             tasks.iter().filter(|task| self.task_launch_path(&task.id).is_some() && open(&task.id)).collect();
         left.sort_by_key(|task| Section::of(task));
@@ -231,7 +254,7 @@ impl State {
         while let Some(Turn { task: id, batch }) = self.macros.turns.pop_front() {
             // 기다리는 사이 지웠거나 매크로를 뺐거나 직접 끝냈을 수 있다.
             let Some((info, path)) = self.task(&id).zip(self.task_launch_path(&id)) else { continue };
-            if batch && (info.is_done() || !info.is_active()) {
+            if batch && (info.is_done() || !info.is_active() || info.is_closed()) {
                 continue;
             }
             let (game, task) = (info.game, info.task);
@@ -247,8 +270,9 @@ impl State {
             let number = self.macros.last + 1;
             let start = Start { number, name: task.name.clone(), path: path.to_owned(), values };
             let until = clock::next_reset(game, task, self.now);
+            let (name, game) = (task.name.clone(), game.id.clone());
             self.macros.last = number;
-            self.macros.run = Some(Run { number, task: id, until, stopping: false });
+            self.macros.run = Some(Run { number, task: id, name, game, until, stopping: false });
             return Some(start);
         }
         None
@@ -295,14 +319,25 @@ impl State {
     /// 실패해도 기다리는 것은 이어서 돌리지만, 끝났는지 알 수 없으면 줄을 비운다. 띄울 알림은 줄이 다 빈 뒤 `macros_over`가 돌려준다.
     pub fn macro_ended(&mut self, number: u64, end: End, report: Report) {
         let Some(run) = self.macros.run.take_if(|run| run.number == number) else { return };
-        // 도는 동안 지운 숙제는 적을 곳이 없다.
-        let Some(info) = self.task(&run.task) else { return };
-        let (game, name, target) = (info.game.id.clone(), info.task.name.clone(), info.task.target);
-        let (before, done) = (info.count, info.is_done());
-        if run.stopping && end != End::Code(0) {
+        // 중지를 눌렀어도 종료를 확인하지 못했다면 다음 차례를 시작할 수 없다.
+        let stopped = run.stopping && (end != End::Unknown || self.macros.turns.is_empty());
+        if stopped && end != End::Code(0) {
             self.macros.tally.stopped += 1;
+            let name = self.task(&run.task).map_or(&run.name, |info| &info.task.name);
             return self.say(trf!("'{name}' 매크로를 중지했어요", "Stopped the macro for '{name}'"), false);
         }
+        let Some(info) = self.task(&run.task) else {
+            // 도는 동안 지운 숙제는 적을 곳이 없다. 아직 돌고 있을 수 있을 때만 줄을 비우고 알린다.
+            if end == End::Unknown {
+                let text = self.macro_lost(&run.name);
+                let log = self.macros.logs.get(&run.task).cloned();
+                let game = if self.game(&run.game).is_some() { run.game } else { self.selected.clone() };
+                self.tell_macro(text, log, game);
+            }
+            return;
+        };
+        let (game, name, target) = (info.game.id.clone(), info.task.name.clone(), info.task.target);
+        let (before, done) = (info.count, info.is_done());
         if let Some(count) = report.stamina {
             self.read_stamina(&game, count);
         }
@@ -364,23 +399,30 @@ impl State {
                 tally.failed += 1;
                 format!("'{name}' · {why}")
             }
-            End::Unknown => {
-                tally.unchecked += 1;
-                // 아직 돌고 있을 수 있는데 이어서 켜면 둘이 함께 돈다.
-                tally.cancelled += self.macros.turns.len();
-                self.macros.turns.clear();
-                trf!(
-                    "'{name}' 매크로가 끝났는지 알 수 없어요. 직접 확인해 주세요",
-                    "Couldn't tell whether the macro for '{name}' finished. Please check it yourself"
-                )
-            }
+            End::Unknown => self.macro_lost(&name),
         };
         let log = self.macros.logs.get(&run.task).filter(|_| !matches!(end, End::NotStarted(_))).cloned();
-        let tally = &mut self.macros.tally;
         if matches!(end, End::Code(code) if code != 0) {
-            tally.logs.extend(log.clone());
+            self.macros.tally.logs.extend(log.clone());
         }
-        tally.notice = Some(notice(text.clone(), log.clone(), game));
+        self.tell_macro(text, log, game);
+    }
+
+    /// 끝났는지 알 수 없다. 아직 돌고 있을 수 있는데 이어서 켜면 둘이 함께 돌므로 줄을 비운다.
+    fn macro_lost(&mut self, name: &str) -> String {
+        let Macros { tally, turns, .. } = &mut self.macros;
+        tally.unchecked += 1;
+        tally.cancelled += turns.len();
+        turns.clear();
+        trf!(
+            "'{name}' 매크로가 끝났는지 알 수 없어요. 직접 확인해 주세요",
+            "Couldn't tell whether the macro for '{name}' finished. Please check it yourself"
+        )
+    }
+
+    /// 위젯에 바로 보여 주고, 하나만 돌렸으면 `macros_over`가 돌려줄 알림으로도 남긴다.
+    fn tell_macro(&mut self, text: String, log: Option<String>, game: Id) {
+        self.macros.tally.notice = Some(notice(text.clone(), log.clone(), game));
         self.say_with_log(text, log);
     }
 
@@ -433,7 +475,11 @@ impl State {
 
 /// 누르면 로그를 열고, 로그가 없으면 게임을 펼치는 알림.
 fn notice(text: String, log: Option<String>, game: Id) -> Notice {
-    let action = log.map_or(Action::ShowGame(game), Action::OpenLog);
+    let action = match log {
+        Some(path) => Action::OpenLog(path),
+        None if game.is_empty() => Action::ShowToday,
+        None => Action::ShowGame(game),
+    };
     Notice { title: tr!("숙제 매크로", "Task macro"), text, action }
 }
 
@@ -690,6 +736,123 @@ pub mod tests {
         let number = state.start_macro("셋").unwrap();
         state.macro_ended(number, End::Code(0), Report::read(r#"DQ_RESULT:{"stamina":5}"#));
         assert!(state.game("b").unwrap().stamina.is_none() && count(&state, "셋") == 1);
+    }
+
+    #[test]
+    fn 입장이_마감된_숙제는_일괄_실행에서만_뺀다() {
+        let mut state = state();
+        let tasks = &mut state.data.games[0].tasks;
+        tasks.iter_mut().find(|task| task.name == "둘").unwrap().cutoff_minutes = Some(720);
+        state.queue_game("a");
+        assert_eq!(state.next_macro().unwrap().name, "하나");
+        assert_eq!(state.macros.waiting().collect::<Vec<_>>(), ["둘", "보스", "산책", "행사"]);
+        // 기다리는 사이 마감되면 건너뛴다.
+        state.now = state.task("둘").unwrap().deadline;
+        assert!(state.task("둘").unwrap().is_closed());
+        assert_eq!(finish(&mut state, End::Code(0)).as_deref(), Some("보스"));
+        state.stop_macros();
+        finish(&mut state, End::Code(1));
+        state.macros_over();
+        // 이미 마감된 것은 남은 것으로 세지 않지만 하나만 고르면 돌린다.
+        assert_eq!(state.macros_left("a"), ["보스", "산책", "행사"]);
+        assert!(state.start_macro("둘").is_some());
+    }
+
+    #[test]
+    fn 지운_숙제도_끝났는지_모르면_줄을_비우고_알린다() {
+        let mut state = state();
+        let log = r"C:\기록\하나.log";
+        let text = "'하나' 매크로가 끝났는지 알 수 없어요. 직접 확인해 주세요";
+        let number = state.start_macro("하나").unwrap();
+        state.macro_started(log.into());
+        state.remove_task("하나");
+        state.macro_ended(number, End::Unknown, Report::default());
+        let shown = state.toast.as_ref().unwrap();
+        assert_eq!((shown.text.as_str(), shown.log.as_deref()), (text, Some(log)));
+        let notice = state.macros_over().unwrap();
+        assert_eq!((notice.text.as_str(), notice.action), (text, Action::OpenLog(log.into())));
+
+        // 기다리던 것은 시작하지 않는다.
+        state.queue_game("a");
+        assert_eq!(state.next_macro().unwrap().name, "둘");
+        state.remove_task("둘");
+        assert_eq!(finish(&mut state, End::Unknown), None);
+        assert!(!state.macros.is_busy());
+        assert_eq!(state.macros_over().unwrap().text, "매크로 완료: 0건 성공, 1건 체크 안 함, 3건 취소");
+
+        // 끝난 것을 알면 알리지 않고 이어서 돌린다.
+        state.queue_game("a");
+        assert_eq!(state.next_macro().unwrap().name, "보스");
+        state.remove_task("보스");
+        assert_eq!(finish(&mut state, End::Code(3)).as_deref(), Some("산책"));
+        assert_eq!(toast(&state), "'보스' 삭제함");
+    }
+
+    #[test]
+    fn 계정이나_게임이_사라지면_이전_게임을_열지_않는다() {
+        let mut s = state();
+        let run = s.start_macro("보스").unwrap();
+        s.forget_account();
+        s.macro_ended(run, End::Unknown, Report::default());
+        let alert = s.macros_over().unwrap();
+        assert!(!alert.text.contains("보스") && alert.text.contains("이전 계정"));
+        assert_eq!(alert.action, Action::ShowGame(s.selected.clone()));
+        let run = s.start_macro("보스").unwrap();
+        s.remove_game("a");
+        s.macro_ended(run, End::Unknown, Report::default());
+        assert_eq!(s.macros_over().unwrap().action, Action::ShowGame("b".into()));
+    }
+
+    #[test]
+    fn 지운_숙제의_중지도_집계한다() {
+        let mut state = state();
+        state.queue_game("a");
+        let run = state.next_macro().unwrap();
+        state.stop_macros();
+        state.remove_task("하나");
+        state.macro_ended(run.number, End::Code(1), Report::default());
+        assert!(state.macros_over().is_none());
+        assert_eq!(toast(&state), "매크로 중지: 0건 성공, 1건 중지, 4건 취소");
+    }
+
+    #[test]
+    fn 하나만_중지한_뒤에도_종료가_불확실하면_다음_것을_켜지_않는다() {
+        for remove in [false, true] {
+            let mut state = state();
+            state.queue_game("a");
+            let first = state.next_macro().unwrap();
+            assert!(state.stop_macro(&first.name));
+            if remove {
+                state.remove_task(&first.name);
+            }
+            assert_eq!(finish(&mut state, End::Unknown), None);
+            assert!(!state.macros.is_busy());
+            assert!(state.macros_over().unwrap().text.contains("4건 취소"));
+        }
+    }
+
+    #[test]
+    fn 지웠다_되돌리면_로그도_새_숙제를_따라간다() {
+        let mut state = state();
+        let log = r"C:\기록\산책.log";
+        let restore = |state: &mut State, id: &str| {
+            state.remove_task(id);
+            state.undo();
+            let tasks = &state.game("a").unwrap().tasks;
+            let new = tasks.iter().find(|task| task.name == "산책").unwrap().id.clone();
+            assert_ne!(new, id);
+            new
+        };
+        let number = state.start_macro("산책").unwrap();
+        state.macro_started(log.into());
+        // 도는 동안 되돌리면 실패 알림에서 로그를 연다.
+        let id = restore(&mut state, "산책");
+        state.macro_ended(number, End::Code(3), Report::default());
+        assert_eq!(state.macros_over().unwrap().action, Action::OpenLog(log.into()));
+        assert_eq!((state.macros.log("산책"), state.macros.log(&id)), (None, Some(log)));
+        // 끝난 뒤에 되돌려도 메뉴에서 로그를 연다.
+        let id = restore(&mut state, &id);
+        assert_eq!(state.macros.log(&id), Some(log));
     }
 
     #[test]

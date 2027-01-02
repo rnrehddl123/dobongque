@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/cli", "crates/core", "crates/server", "crates/widget"]
 
 [workspace.package]
-version = "2.14.0"
+version = "2.14.1"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -22,10 +22,30 @@ windows-sys = "0.101"
 non_snake_case = "allow"
 
 [profile.release]
-opt-level = 3
+opt-level = "s"
 lto = "fat"
 codegen-units = 1
 strip = true
+
+# 비밀번호 계산, 암호화, 압축은 크기보다 속도가 중요하다.
+[profile.release.package.argon2]
+opt-level = 3
+[profile.release.package.blake2]
+opt-level = 3
+[profile.release.package.chacha20]
+opt-level = 3
+[profile.release.package.chacha20poly1305]
+opt-level = 3
+[profile.release.package.flate2]
+opt-level = 3
+[profile.release.package."miniz_oxide:0.9.1"]
+opt-level = 3
+[profile.release.package.poly1305]
+opt-level = 3
+[profile.release.package.ring]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
 
 # 비밀번호 계산과 암호화는 최적화하지 않으면 검증이 몇 배로 느려진다.
 [profile.dev.package."*"]

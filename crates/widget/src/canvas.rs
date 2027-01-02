@@ -193,6 +193,8 @@ pub struct Canvas<'a> {
     pixels: &'a mut [u32],
     size: Area,
     clip: Area,
+    /// 같은 색 글자를 이어 그릴 때 보정표를 다시 만들지 않는다.
+    text_tone: Option<(Color, [u32; 256])>,
 }
 
 impl<'a> Canvas<'a> {
@@ -200,7 +202,7 @@ impl<'a> Canvas<'a> {
     pub fn new(pixels: &'a mut [u32], w: i32, h: i32) -> Self {
         assert_eq!(pixels.len(), w as usize * h as usize);
         let size = Area::new(0, 0, w, h);
-        Self { pixels, size, clip: size }
+        Self { pixels, size, clip: size, text_tone: None }
     }
 
     /// `dirty` 안만 지우고 다시 그린다.
@@ -327,12 +329,23 @@ impl<'a> Canvas<'a> {
     }
 
     fn text(&mut self, area: Area, mask: &Mask, color: Color) {
+        let (from, to) = (area.x.max(self.clip.x), area.right().min(self.clip.right()));
+        if from >= to {
+            return;
+        }
         let opaque = color.with_alpha(0xFF).premultiplied();
-        let strength: Vec<u32> = contrast(color).map(|a| a * color.channel(24) / 255).collect();
+        let strength = match &mut self.text_tone {
+            Some((cached, table)) if *cached == color => &*table,
+            slot => &slot.insert((color, contrast(color))).1,
+        };
+        let (w, pixels) = (self.size.w, &mut *self.pixels);
         for y in area.y.max(self.clip.y)..area.bottom().min(self.clip.bottom()) {
             let start = ((y - area.y) * mask.w) as usize;
-            let line = &mask.alpha[start..start + mask.w as usize];
-            self.span(y, area.x, area.right(), |_| opaque, |x| strength[line[(x - area.x) as usize] as usize]);
+            let line = &mask.alpha[start + (from - area.x) as usize..start + (to - area.x) as usize];
+            let row = (y * w) as usize;
+            for (pixel, &alpha) in pixels[row + from as usize..row + to as usize].iter_mut().zip(line) {
+                *pixel = over(*pixel, scale(opaque, strength[alpha as usize]));
+            }
         }
     }
 }
@@ -351,15 +364,16 @@ fn distance(area: Area, radius: f32, x: i32, y: i32) -> f32 {
     dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius
 }
 
-/// 글자를 그대로 겹치면 어두운 바탕의 밝은 글자는 가늘어 보인다. 글자색의 밝기에 맞춰 덮인 정도를 보정한다.
+/// 글자를 그대로 겹치면 어두운 바탕의 밝은 글자는 가늘어 보인다. 글자색의 밝기와 투명도에 맞춰 덮인 정도를 보정한다.
 /// DirectWrite가 감마 1.8에서 쓰는 근사식이다.
-fn contrast(color: Color) -> impl Iterator<Item = u32> {
+fn contrast(color: Color) -> [u32; 256] {
     let light =
         (0.30 * color.channel(16) as f32 + 0.59 * color.channel(8) as f32 + 0.11 * color.channel(0) as f32) / 255.0;
-    (0..=255u32).map(move |alpha| {
+    let opacity = color.channel(24);
+    std::array::from_fn(|alpha| {
         let a = alpha as f32 / 255.0;
         let bent = a + a * (1.0 - a) * ((0.1481 * light - 0.8946) * a + 1.4761 * light - 0.3247);
-        (bent * 255.0).round() as u32
+        (bent * 255.0).round() as u32 * opacity / 255
     })
 }
 

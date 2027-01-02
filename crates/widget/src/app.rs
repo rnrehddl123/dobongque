@@ -169,6 +169,13 @@ fn field_pad(field: Field) -> f32 {
     if field == Field::Target { 1.0 } else { 9.0 }
 }
 
+enum PendingAccount {
+    /// 직접 로그인한 결과는 자동으로 다시 연결해도 유지한다.
+    Login(Login),
+    /// 파일과 계정이 달랐다는 답은 해당 연결에서만 유효하다.
+    Follow(u32, News),
+}
+
 pub struct App {
     file: File,
     screen: Screen,
@@ -226,6 +233,8 @@ pub struct App {
     link: Option<Link>,
     /// 연결할 때마다 올라간다. 끊은 연결에서 늦게 온 소식을 가려낸다.
     link_id: u32,
+    /// 매크로가 끝난 뒤 처리할 계정 전환.
+    pending_account: Option<PendingAccount>,
     news: Receiver<(u32, News)>,
     reporter: Sender<(u32, News)>,
     /// 서버에 보냈거나 보낼 때를 정해 둔 데이터의 번호
@@ -297,6 +306,7 @@ impl App {
             settings: SyncSettings::default(),
             link: None,
             link_id: 0,
+            pending_account: None,
             news,
             reporter,
             sent: 0,
@@ -455,11 +465,17 @@ impl App {
             self.save();
         }
         // 다른 프로그램이 쓰는 중이라 읽지 못했으면 다음 알림이 올 때 다시 본다.
+        let origin = self.screen.state.origin;
         if due(&mut self.check_at) && self.file.check(&mut self.screen.state).is_ok() {
             // 외부에서 다른 파일로 바뀌었으면 이전 연결이 보내 둔 답을 받지 않도록 바로 끊는다.
-            if self.origin_at != self.screen.state.origin {
-                self.link = None;
+            if origin != self.screen.state.origin {
+                self.noticed = None;
+                let reconnect =
+                    self.link.take().is_some() || matches!(self.pending_account, Some(PendingAccount::Follow(..)));
                 self.link_id += 1;
+                if reconnect {
+                    self.start_sync();
+                }
             }
             self.redraw();
         }
@@ -943,6 +959,7 @@ impl App {
             Outcome::PickIcon => self.pick_icon(),
             Outcome::PickLaunch => self.pick_launch(),
             Outcome::Connect { url, user, password } => {
+                self.pending_account.take_if(|pending| matches!(pending, PendingAccount::Login(_)));
                 log_in(url, user, password, self.report());
             }
             Outcome::Disconnect => self.disconnect(),
@@ -1107,6 +1124,19 @@ impl App {
             self.link_id += 1;
             self.start_sync();
         }
+        if !self.quitting
+            && self.desk.is_none()
+            && self.typing.is_none()
+            && !self.screen.state.macros.is_busy()
+            && let Some(pending) = self.pending_account.take()
+        {
+            match pending {
+                PendingAccount::Login(login) => self.hear(self.link_id, News::LoggedIn(Ok(login))),
+                PendingAccount::Follow(id, news) => self.hear(id, news),
+            }
+            // 처음 쓰는 계정이면 템플릿 선택 창을 여는 요청도 바로 처리한다.
+            return self.settle();
+        }
         if self.link.is_some() && self.sent != self.screen.state.version {
             self.sent = self.screen.state.version;
             self.send_at.get_or_insert(self.tick() + SEND_DELAY);
@@ -1212,9 +1242,13 @@ impl App {
 
     fn save(&mut self) {
         let version = self.screen.state.version;
+        let origin = self.screen.state.origin;
         if let Err(error) = self.file.save(&mut self.screen.state) {
             self.save_at = Some(self.tick() + SAVE_RETRY);
             self.screen.state.say(trf!("저장하지 못했어요. {error}", "Couldn't save. {error}"), false);
+        }
+        if origin != self.screen.state.origin {
+            self.noticed = None;
         }
         // 밖에서 바뀐 것과 합쳤으면 화면도 달라진다.
         if version != self.screen.state.version || self.save_at.is_some() {
@@ -1435,9 +1469,18 @@ impl App {
     }
 
     fn use_account(&mut self, settings: SyncSettings) {
+        self.pending_account = None;
         self.settings = settings;
         self.keep_settings();
         self.start_sync();
+    }
+
+    fn defer_account(&mut self, pending: PendingAccount) {
+        self.pending_account = Some(pending);
+        self.screen
+            .state
+            .say(tr!("매크로가 끝나면 계정을 바꿀게요", "Accounts will switch when the macros finish"), false);
+        self.redraw();
     }
 
     /// 처음 켰다. 서버의 웹에서 받은 위젯이면 로그인부터 하게 한다. 새 계정이면 로그인한 뒤에 게임을 고른다.
@@ -1466,6 +1509,7 @@ impl App {
         self.link_id += 1;
         let cleared = SyncSettings { token: None, ..before.clone() }.save(self.file.path()).is_ok();
         if cleared && self.file.switch(&mut self.screen.state, &login.account).is_ok() {
+            self.noticed = None;
             let kept = if had {
                 tr!(
                     "계정을 바꿨어요. 쓰던 숙제는 이 PC에 보관했어요",
@@ -1519,6 +1563,7 @@ impl App {
 
     /// 동기화를 끄고 토큰을 지운다. 이 PC의 숙제는 그대로 남는다.
     fn disconnect(&mut self) {
+        self.pending_account = None;
         self.link = None;
         self.link_id += 1;
         self.settings.token = None;
@@ -1573,6 +1618,13 @@ impl App {
                 let tip = trf!("서버와 동기화됨 · {user}{url}", "Synced · {user}{url}");
                 self.set_sync(SyncState::Synced, tip);
             }
+            news @ News::WrongAccount { .. } if self.screen.state.macros.is_busy() => {
+                // 사용자가 직접 로그인한 계정이 이전 연결의 답보다 우선이다.
+                self.link = None;
+                if !matches!(self.pending_account, Some(PendingAccount::Login(_))) {
+                    self.defer_account(PendingAccount::Follow(id, news));
+                }
+            }
             News::WrongAccount { account, is_new, templates } => {
                 self.follow_account(account, is_new, templates.map(|templates| *templates));
             }
@@ -1593,15 +1645,18 @@ impl App {
                 if matches!(&self.desk, Some(desk) if matches!(desk.dialog.form, Form::Server(_))) {
                     self.close_form();
                 }
-                if let Some(templates) = login.templates.take() {
-                    self.use_templates(templates);
-                }
                 let data = &self.screen.state.data;
                 // 서버에 있는 숙제가 먼저다. 이 PC의 숙제는 원래 그 계정의 것이거나, 연결한 적이 없고 계정도 비어 있을 때만 올린다.
                 let keep = match &data.sync_base {
                     Some(base) => base.server_id == login.account,
                     None => login.is_new || data.games.is_empty(),
                 };
+                if !keep && self.screen.state.macros.is_busy() {
+                    return self.defer_account(PendingAccount::Login(login));
+                }
+                if let Some(templates) = login.templates.take() {
+                    self.use_templates(templates);
+                }
                 let is_new = login.is_new;
                 if keep {
                     self.use_account(login.settings);
@@ -2167,6 +2222,72 @@ mod tests {
 
     fn phase(app: &App, id: &str) -> Phase {
         app.screen.state.macros.phase(id)
+    }
+
+    #[test]
+    fn 매크로_차례가_다_끝나면_계정을_바꾼다() {
+        let (folder, store) = Folder::new();
+        let mut app = macro_app(&folder, &store, &[("a", 1, "exit 0"), ("b", 1, "exit 0")]);
+        let base = |id: &str| Some(SyncCheckpoint { server_id: id.into(), games: vec![] });
+        app.screen.state.data.sync_base = base("first");
+        app.screen.state.unsaved = true;
+        let mut second = app.screen.state.data.clone();
+        second.sync_base = base("second");
+        second.task_launch_paths.insert("b".into(), r"C:\second\b.exe".into());
+        Store::new(folder.path().join("data.account-second.json")).unwrap().save(&mut second, None).unwrap();
+        press(&mut app, Action::RunGame("g".into()));
+        let login = Login { settings: offline(), account: "second".into(), is_new: false, templates: None };
+        app.hear(app.link_id, News::LoggedIn(Ok(login)));
+        // 같은 계정에서 동기화 연결만 새로 만들어도 직접 로그인한 요청은 남는다.
+        app.link_id += 1;
+        app.hear(app.link_id, News::WrongAccount { account: "third".into(), is_new: false, templates: None });
+        assert!(app.pending_account.is_some() && toast(&app).contains("매크로가 끝나면"));
+        for id in ["a", "b"] {
+            assert_eq!(phase(&app, id), Phase::Running);
+            assert_eq!(store.reload().unwrap().0.sync_base, base("first"));
+            let (link, news) = app.news.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+            app.hear(link, news);
+            app.settle();
+        }
+        assert!(app.pending_account.is_none() && app.screen.state.macros.log("a").is_none());
+        assert_eq!(store.reload().unwrap().0, second);
+        let old = Store::new(folder.path().join("data.account-first.json")).unwrap().reload().unwrap().0;
+        assert!(old.games[0].tasks.iter().all(|task| task.count == 1));
+    }
+
+    #[test]
+    fn 다른_계정의_파일을_복원하면_이전_알림과_대기열을_비운다() {
+        let (folder, store) = Folder::new();
+        let mut app = macro_app(&folder, &store, &[("a", 1, "exit 0"), ("b", 1, "exit 0")]);
+        app.screen.state.data.sync_base = Some(SyncCheckpoint { server_id: "first".into(), games: vec![] });
+        app.screen.state.unsaved = true;
+        press(&mut app, Action::RunGame("g".into()));
+        app.noticed = Some(Action::OpenLog("old.log".into()));
+        let mut second = store.reload().unwrap().0;
+        second.sync_base = Some(SyncCheckpoint { server_id: "second".into(), games: vec![] });
+        store.save(&mut second, None).unwrap();
+        app.check_at = Some(0);
+        app.advance();
+        assert!(app.noticed.is_none() && app.screen.state.macros.waiting().next().is_none());
+        finish(&mut app);
+        assert!(app.running.is_none());
+        assert_eq!(store.reload().unwrap().0, second);
+    }
+
+    #[test]
+    fn 연결을_끊으면_매크로_뒤로_미룬_자동_전환을_취소한다() {
+        let (folder, store) = Folder::new();
+        let mut app = macro_app(&folder, &store, &[("a", 1, "exit 0")]);
+        app.screen.state.data.sync_base = Some(SyncCheckpoint { server_id: "first".into(), games: vec![] });
+        app.screen.state.unsaved = true;
+        press(&mut app, Action::RunGame("g".into()));
+        app.hear(app.link_id, News::WrongAccount { account: "second".into(), is_new: false, templates: None });
+        assert!(app.pending_account.is_some());
+        app.disconnect();
+        assert!(app.pending_account.is_none());
+        finish(&mut app);
+        assert_eq!(app.screen.state.task("a").unwrap().count, 1);
+        assert_eq!(store.reload().unwrap().0.sync_base.unwrap().server_id, "first");
     }
 
     #[test]

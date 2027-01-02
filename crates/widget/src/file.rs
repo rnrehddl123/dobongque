@@ -44,7 +44,12 @@ impl File {
                     self.saved.clone_from(&state.data);
                     return Ok(());
                 }
-                Err(StoreError::Changed) => self.check(state)?,
+                Err(StoreError::Changed) => {
+                    self.check(state)?;
+                    if !state.unsaved && state.data == self.saved {
+                        return Ok(());
+                    }
+                }
                 Err(error) => return Err(error),
             }
         }
@@ -86,6 +91,10 @@ impl File {
     /// 지금 계정의 숙제를 따로 보관하고 `account`의 것으로 바꾼다. 전에 보관한 것이 없으면 비운다. 첫 동기화 때 서버의 것이 들어온다.
     /// 실패하면 지금 숙제가 그대로 남는다.
     pub fn switch(&mut self, state: &mut State, account: &str) -> Result<(), StoreError> {
+        // 매크로에 넘긴 DQ_DATA가 다른 계정의 파일을 가리키지 않도록 한다.
+        if state.macros.is_busy() {
+            return Err(StoreError::Busy);
+        }
         self.save(state)?;
         let keep = match &state.data.sync_base {
             Some(base) => Some(self.shelf(&base.server_id)?),
@@ -110,6 +119,7 @@ impl File {
             Ok(version) => {
                 (self.version, state.unsaved) = (version, false);
                 self.saved.clone_from(&state.data);
+                state.forget_account();
             }
             Err(error) => {
                 state.adopt(old.games, old.sync_base);
@@ -128,12 +138,35 @@ impl File {
         if version == self.version {
             return Ok(());
         }
-        self.version = version;
         // 파일이 지워졌으면 지금 화면을 그대로 두고, 다음에 저장할 때 다시 만든다.
         if version == Version::MISSING {
+            self.version = version;
             return Ok(());
         }
-        let data = if state.unsaved { combine(&self.saved, &state.data, &theirs) } else { theirs.clone() };
+        // 백업 복원과 저장이 겹쳐도 다른 계정에 이전 계정의 체크나 실행 경로를 섞지 않는다.
+        fn account(data: &AppData) -> Option<&str> {
+            data.sync_base.as_ref().map(|base| base.server_id.as_str())
+        }
+        // 같은 로컬 숙제를 명령줄에서 처음 동기화하면 기준점만 새로 생길 수 있다.
+        let first_sync = theirs.sync_base.is_some()
+            && self.saved.sync_base.is_none()
+            && state.data.sync_base.is_none()
+            && self.saved.games.iter().any(|old| theirs.games.iter().any(|new| old.id == new.id));
+        let switched =
+            !first_sync && account(&theirs) != account(&self.saved) && account(&theirs) != account(&state.data);
+        let data = if switched {
+            if state.unsaved && !state.data.games.is_empty() {
+                self.spare()?.save(&mut state.data.clone(), None)?;
+            }
+            state.forget_account();
+            state.unsaved = false;
+            theirs.clone()
+        } else if state.unsaved {
+            combine(&self.saved, &state.data, &theirs)
+        } else {
+            theirs.clone()
+        };
+        self.version = version;
         self.saved = theirs;
         // 내용이 같으면 되돌리기 기록을 지우지 않는다.
         if data != state.data {
@@ -351,6 +384,72 @@ pub mod tests {
         fs::create_dir(folder.0.join("data.account-_____.json")).unwrap();
         assert!(file.switch(&mut state, "me").is_err() && state.data.games == theirs);
         assert_eq!(store.reload().unwrap().0.games, theirs);
+    }
+
+    #[test]
+    fn 매크로가_끝나기_전에는_계정을_바꾸지_않고_복원된_다른_계정에도_기록하지_않는다() {
+        use crate::macros::{End, Report};
+        let (_folder, store) = Folder::new();
+        let data = |id: &str| {
+            let mut data = sample();
+            data.sync_base = Some(SyncCheckpoint { server_id: id.into(), games: data.games.clone() });
+            for task in ["a", "b"] {
+                data.task_launch_paths.insert(task.into(), format!(r"C:\{id}\{task}.exe"));
+            }
+            data
+        };
+        store.save(&mut data("first"), None).unwrap();
+        let (mut file, mut state) = File::open(store.clone(), NOW).unwrap();
+        state.queue_game("g");
+        let run = state.next_macro().unwrap();
+        state.macro_started("a.log".into());
+        assert!(matches!(file.switch(&mut state, "second"), Err(StoreError::Busy)));
+        assert_eq!(store.reload().unwrap().0, data("first"));
+
+        store.save(&mut data("second"), None).unwrap();
+        file.check(&mut state).unwrap();
+        assert!(state.macros.is_busy() && state.macros.log("a").is_none());
+        state.macro_ended(run.number, End::Code(0), Report::default());
+        assert!(state.next_macro().is_none() && !state.macros.is_busy());
+        assert_eq!(state.data, data("second"));
+    }
+
+    #[test]
+    fn 밖에서_같은_숙제를_처음_동기화해도_체크와_매크로는_이어진다() {
+        let (folder, store) = Folder::new();
+        let mut data = sample();
+        data.task_launch_paths.insert("b".into(), r"C:\b.exe".into());
+        store.save(&mut data, None).unwrap();
+        let (mut file, mut state) = File::open(store.clone(), NOW).unwrap();
+        state.check("a");
+        let number = state.start_macro("b").unwrap();
+        data.sync_base = Some(SyncCheckpoint { server_id: "first".into(), games: data.games.clone() });
+        store.save(&mut data, None).unwrap();
+        file.check(&mut state).unwrap();
+        state.macro_ended(number, crate::macros::End::Code(0), Default::default());
+        file.save(&mut state).unwrap();
+        let saved = store.reload().unwrap().0;
+        assert_eq!(saved.sync_base, data.sync_base);
+        assert!(saved.games[0].tasks.iter().all(|task| task.count == 1));
+        assert!(!folder.path().join("data.account-local1.json").exists());
+    }
+
+    #[test]
+    fn 체크한_직후_다른_계정으로_바뀌면_저장하지_못한_변경은_따로_보관한다() {
+        let (folder, store) = Folder::new();
+        let mut first = sample();
+        first.sync_base = Some(SyncCheckpoint { server_id: "first".into(), games: first.games.clone() });
+        store.save(&mut first, None).unwrap();
+        let (mut file, mut state) = File::open(store.clone(), NOW).unwrap();
+        state.check("a");
+        let mut second = sample();
+        second.sync_base = Some(SyncCheckpoint { server_id: "second".into(), games: second.games.clone() });
+        store.save(&mut second, None).unwrap();
+        file.save(&mut state).unwrap();
+        assert_eq!(store.reload().unwrap().0, second);
+        let kept = Store::new(folder.path().join("data.account-local1.json")).unwrap().reload().unwrap().0;
+        assert_eq!(kept.games[0].tasks[0].count, 1);
+        assert_eq!(kept.sync_base, first.sync_base);
     }
 
     #[test]
